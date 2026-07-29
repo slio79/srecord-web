@@ -1,0 +1,1385 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SRecordEditor — éditeur Motorola S-record</title>
+<meta name="description" content="Éditeur de fichiers Motorola S-record dans le navigateur : vue hexadécimale, décodage ASCII, inspecteur petit et gros-boutiste, recalcul automatique des sommes de contrôle.">
+<style>
+:root {
+  --bg: #ffffff; --panel: #fafafb; --fg: #1a1a1c; --muted: #8a8a94; --line: #e2e2e8;
+  --type: #005abe; --count: #008282; --addr: #963ca0; --ok: #148240; --bad: #c81e1e;
+  --sel: #cddefa; --selfg: #10233f; --caret: #ffe9a0; --gapfg: #96702a; --gapbg: #fcf6e6;
+  --badbg: #ffe6e6; --rowhl: #f4f7fd; --accent: #005abe;
+  --row: 20px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #16181d; --panel: #1c1f26; --fg: #dfe1e6; --muted: #767b87; --line: #2c303a;
+    --type: #6bb0ff; --count: #48c8c8; --addr: #d08ada; --ok: #4cc98a; --bad: #ff7b72;
+    --sel: #274b7d; --selfg: #eaf1ff; --caret: #6b5a1e; --gapfg: #d4ad62; --gapbg: #262117;
+    --badbg: #3a2224; --rowhl: #1f232c; --accent: #6bb0ff;
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: flex; flex-direction: column; background: var(--bg); color: var(--fg);
+  font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+  overflow: hidden;
+}
+button, select, input { font: inherit; color: inherit; }
+button, select {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 5px;
+  padding: 4px 9px; cursor: pointer;
+}
+button:hover, select:hover { border-color: var(--muted); }
+button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+button:disabled { opacity: .45; cursor: default; }
+
+#toolbar {
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+  padding: 7px 10px; border-bottom: 1px solid var(--line); background: var(--panel);
+}
+#toolbar .sep { width: 1px; height: 20px; background: var(--line); margin: 0 3px; }
+#toolbar .grow { flex: 1; }
+#title { font-weight: 600; margin-right: 4px; }
+#title small { font-weight: 400; color: var(--muted); }
+
+#main { flex: 1; display: grid; grid-template-columns: var(--left, 380px) 5px 1fr 5px var(--right, 430px); min-height: 0; }
+#main.no-inspector { grid-template-columns: var(--left, 380px) 5px 1fr 0 0; }
+#main.no-source { grid-template-columns: 0 0 1fr 5px var(--right, 430px); }
+#main.no-source.no-inspector { grid-template-columns: 0 0 1fr 0 0; }
+/* Colonnes explicites : un panneau masqué laisse sa piste vide au lieu de décaler les suivants. */
+#sourcePane { grid-column: 1; }
+#split1 { grid-column: 2; }
+#hexPane { grid-column: 3; }
+#split2 { grid-column: 4; }
+#inspectorPane { grid-column: 5; }
+.splitter { background: var(--line); cursor: col-resize; }
+.splitter:hover { background: var(--accent); }
+#main.no-inspector #split2, #main.no-inspector #inspectorPane { display: none; }
+#main.no-source #split1, #main.no-source #sourcePane { display: none; }
+
+.pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--line); }
+.pane:last-child { border-right: 0; }
+.pane > header {
+  padding: 5px 10px; font-size: 12px; font-weight: 600; color: var(--muted);
+  border-bottom: 1px solid var(--line); background: var(--panel); white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.scroll { flex: 1; overflow: auto; position: relative; outline: none; }
+.spacer { position: relative; }
+.row, .srow {
+  position: absolute; left: 0; right: 0; height: var(--row); line-height: var(--row);
+  font-family: ui-monospace, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace;
+  font-size: 13px; white-space: pre;
+}
+
+/* -- vue hexadécimale -- */
+#hexBody .row { padding-left: 8px; }
+.addr { display: inline-block; width: 9ch; color: var(--muted); }
+.b { display: inline-block; width: 3ch; text-align: center; }
+.b.g { margin-left: 1ch; }
+.pad { display: inline-block; }
+.asciiSep { display: inline-block; width: 2ch; text-align: center; color: var(--line); }
+.a { display: inline-block; width: 1ch; text-align: center; }
+.a.np { color: var(--muted); }
+.b.mod, .a.mod { color: var(--bad); font-weight: 600; }
+.b.badck, .a.badck { background: var(--badbg); }
+.b.sel, .a.sel { background: var(--sel); color: var(--selfg); }
+.b.cur, .a.cur { outline: 1.5px solid var(--accent); outline-offset: -1.5px; }
+.b.cur.off, .a.cur.off { outline-style: dotted; }
+.row.gap { color: var(--gapfg); background: var(--gapbg); padding-left: 8px; }
+.row.hl { background: var(--rowhl); }
+#hexHead {
+  font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: var(--muted);
+  padding: 4px 0 4px 8px; border-bottom: 1px solid var(--line); white-space: pre; overflow: hidden;
+}
+
+/* -- vue source -- */
+.ln { display: inline-block; width: 5ch; text-align: right; color: var(--muted); padding-right: 1.5ch; }
+.srow.err { background: var(--badbg); }
+.srow.hl { background: var(--rowhl); }
+.f-type { color: var(--type); }
+.f-count { color: var(--count); }
+.f-addr { color: var(--addr); }
+.f-ok { color: var(--ok); }
+.f-bad { color: var(--bad); font-weight: 600; }
+.d.sel { background: var(--sel); color: var(--selfg); }
+.d.cur { background: var(--caret); }
+.d.mod { color: var(--bad); font-weight: 600; }
+.blank { color: var(--line); }
+
+/* -- inspecteur -- */
+#inspector { width: 100%; border-collapse: collapse; }
+#inspector th {
+  text-align: left; font-size: 11px; color: var(--muted); font-weight: 600;
+  padding: 5px 8px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--panel);
+}
+#inspector td { padding: 0; border-bottom: 1px solid var(--line); font-size: 12px; }
+#inspector td.name { padding: 3px 8px; color: var(--fg); white-space: nowrap; }
+#inspector input {
+  width: 100%; border: 0; background: transparent; padding: 3px 6px;
+  font-family: ui-monospace, Consolas, monospace; font-size: 12px;
+}
+#inspector input:focus { outline: 2px solid var(--accent); outline-offset: -2px; background: var(--bg); }
+#inspector input:read-only { color: var(--muted); }
+#inspector tr.na input { color: var(--muted); }
+
+#status {
+  display: flex; gap: 14px; flex-wrap: wrap; padding: 5px 10px; font-size: 12px;
+  border-top: 1px solid var(--line); background: var(--panel); color: var(--muted);
+}
+#status b { font-weight: 600; color: var(--fg); }
+#status .warn { color: var(--bad); }
+
+#drop {
+  position: fixed; inset: 0; background: rgba(0,90,190,.12); border: 3px dashed var(--accent);
+  display: none; align-items: center; justify-content: center; font-size: 20px; font-weight: 600;
+  color: var(--accent); z-index: 50;
+}
+#drop.on { display: flex; }
+#welcome { padding: 24px; color: var(--muted); max-width: 60ch; line-height: 1.6; }
+#welcome kbd {
+  font-family: ui-monospace, Consolas, monospace; font-size: 11px; border: 1px solid var(--line);
+  border-bottom-width: 2px; border-radius: 4px; padding: 1px 5px; color: var(--fg);
+}
+a { color: var(--accent); }
+</style>
+</head>
+<body>
+
+<div id="toolbar">
+  <span id="title">SRecordEditor <small>web</small></span>
+  <div class="sep"></div>
+  <button id="btnOpen">Ouvrir…</button>
+  <button id="btnSample">Exemple</button>
+  <button id="btnSave" disabled>Enregistrer</button>
+  <div class="sep"></div>
+  <button id="btnUndo" disabled title="Ctrl+Z">Annuler</button>
+  <button id="btnRedo" disabled title="Ctrl+Y">Rétablir</button>
+  <div class="sep"></div>
+  <label>Octets/ligne
+    <select id="selPerRow"><option>8</option><option selected>16</option><option>24</option><option>32</option></select>
+  </label>
+  <button id="btnColumn" aria-pressed="false" title="Alt+C">Mode colonne</button>
+  <div class="sep"></div>
+  <button id="btnFind" title="Ctrl+F">Rechercher</button>
+  <button id="btnGoto" title="Ctrl+G">Aller à</button>
+  <button id="btnFix">Réparer les sommes</button>
+  <div class="grow"></div>
+  <button id="btnSource" aria-pressed="true" title="Ctrl+L">Lignes S-record</button>
+  <button id="btnInspector" aria-pressed="true" title="Ctrl+I">Inspecteur</button>
+  <button id="btnHelp" title="F1">Aide</button>
+  <input type="file" id="file" hidden accept=".s19,.s28,.s37,.srec,.mot,.mhx,.sx,.hex,.txt">
+</div>
+
+<div id="main">
+  <section class="pane" id="sourcePane">
+    <header id="sourceHead">Lignes S-record</header>
+    <div class="scroll" id="sourceScroll" tabindex="0"><div class="spacer" id="sourceBody"></div></div>
+  </section>
+  <div class="splitter" id="split1"></div>
+  <section class="pane" id="hexPane">
+    <header>Données décodées</header>
+    <div id="hexHead"></div>
+    <div class="scroll" id="hexScroll" tabindex="0"><div class="spacer" id="hexBody"><div id="welcome">
+      <p><b>Éditeur Motorola S-record.</b> Ouvrez un fichier <code>.s19</code>, <code>.s28</code>,
+      <code>.s37</code>, <code>.srec</code>… ou déposez-le sur la page. Rien n'est envoyé sur un
+      serveur : tout se passe dans votre navigateur.</p>
+      <p>Les données décodées apparaissent ici avec leur adresse, leur valeur hexadécimale et la
+      colonne ASCII à droite. Saisir un chiffre hexadécimal ou un caractère modifie l'octet et
+      <b>recalcule aussitôt la somme de contrôle</b> de la ligne S-record concernée.</p>
+      <p><kbd>Tab</kbd> bascule entre colonne hexadécimale et ASCII &nbsp;·&nbsp;
+      <kbd>Alt</kbd>+<kbd>C</kbd> sélection rectangulaire &nbsp;·&nbsp;
+      <kbd>Ctrl</kbd>+<kbd>I</kbd> inspecteur &nbsp;·&nbsp; <kbd>F1</kbd> aide.</p>
+    </div></div></div>
+  </section>
+  <div class="splitter" id="split2"></div>
+  <aside class="pane" id="inspectorPane">
+    <header id="inspectorHead">Inspecteur de données</header>
+    <div class="scroll"><table id="inspector"><thead><tr>
+      <th>Type</th><th>Petit-boutiste</th><th>Gros-boutiste</th>
+    </tr></thead><tbody id="inspectorBody"></tbody></table></div>
+  </aside>
+</div>
+
+<div id="status">
+  <span id="stFile">Aucun fichier</span>
+  <span id="stRecord"></span>
+  <span id="stAddr"></span>
+  <span id="stSel"></span>
+  <span id="stMode"></span>
+</div>
+
+<div id="drop">Déposez le fichier S-record</div>
+
+<script>
+"use strict";
+
+/* ==================================================================== */
+/*  Modèle S-record — port du modèle C# (src/SRecordEditor/Model)        */
+/* ==================================================================== */
+
+const ADDR_BYTES = [2, 2, 3, 4, 4, 2, 3, 4, 3, 2];
+
+const KIND_LABEL = {
+  0: "S0 en-tête", 1: "S1 données (adresse 16 bits)", 2: "S2 données (adresse 24 bits)",
+  3: "S3 données (adresse 32 bits)", 4: "S4 réservé", 5: "S5 nombre d'enregistrements (16 bits)",
+  6: "S6 nombre d'enregistrements (24 bits)", 7: "S7 adresse de démarrage (32 bits)",
+  8: "S8 adresse de démarrage (24 bits)", 9: "S9 adresse de démarrage (16 bits)",
+};
+
+function hexDigit(c) {
+  if (c >= "0" && c <= "9") return c.charCodeAt(0) - 48;
+  if (c >= "A" && c <= "F") return c.charCodeAt(0) - 55;
+  if (c >= "a" && c <= "f") return c.charCodeAt(0) - 87;
+  return -1;
+}
+function hexByte(s, i) {
+  if (i + 1 >= s.length) return -1;
+  const hi = hexDigit(s[i]), lo = hexDigit(s[i + 1]);
+  return hi < 0 || lo < 0 ? -1 : (hi << 4) | lo;
+}
+const hex2 = (v, upper = true) => {
+  const s = (v & 0xff).toString(16).padStart(2, "0");
+  return upper ? s.toUpperCase() : s;
+};
+
+/** Analyse une ligne : enregistrement valide, ligne vide ou ligne erronée. */
+function parseRecord(line, lineNumber) {
+  const r = {
+    lineNumber, raw: line, leading: "", upper: true, kind: -1, addressBytes: 0, address: 0,
+    data: new Uint8Array(0), checksum: 0, expected: 0, blank: false, error: null,
+    typeOff: -1, countOff: -1, addrOff: -1, dataOff: -1, cksOff: -1, flatOffset: -1,
+  };
+
+  let start = 0;
+  while (start < line.length && /\s/.test(line[start])) start++;
+  let end = line.length;
+  while (end > start && /\s/.test(line[end - 1])) end--;
+
+  if (start >= end) { r.blank = true; return r; }
+  r.leading = line.slice(0, start);
+
+  if (line[start].toUpperCase() !== "S") { r.error = "La ligne ne commence pas par « S »"; return r; }
+  if (end - start < 4) { r.error = "Ligne trop courte (type + longueur attendus)"; return r; }
+
+  const type = hexDigit(line[start + 1]);
+  if (type < 0) { r.error = `Type d'enregistrement invalide « ${line[start + 1]} »`; return r; }
+  r.kind = type;
+  r.addressBytes = ADDR_BYTES[type];
+  r.typeOff = start + 1;
+  r.countOff = start + 2;
+  r.addrOff = start + 4;
+
+  const count = hexByte(line, start + 2);
+  if (count < 0) { r.error = "Champ longueur non hexadécimal"; return r; }
+  if (count < r.addressBytes + 1) {
+    r.error = `Longueur ${hex2(count)} trop faible pour un S${type}`;
+    return r;
+  }
+
+  const needed = start + 4 + count * 2;
+  if (needed > end) {
+    r.error = `Ligne tronquée : ${count} octets annoncés, ${Math.floor((end - start - 4) / 2)} présents`;
+    return r;
+  }
+
+  const bytes = new Uint8Array(count);
+  for (let i = 0; i < count; i++) {
+    const b = hexByte(line, start + 4 + i * 2);
+    if (b < 0) { r.error = `Caractère non hexadécimal en position ${start + 4 + i * 2 + 1}`; return r; }
+    bytes[i] = b;
+  }
+
+  let address = 0;
+  for (let i = 0; i < r.addressBytes; i++) address = address * 256 + bytes[i];
+  r.address = address >>> 0;
+
+  const dataLen = count - r.addressBytes - 1;
+  r.data = bytes.slice(r.addressBytes, r.addressBytes + dataLen);
+  r.dataOff = dataLen > 0 ? start + 4 + r.addressBytes * 2 : -1;
+
+  r.checksum = bytes[count - 1];
+  r.cksOff = start + 4 + (count - 1) * 2;
+
+  let sum = count;
+  for (let i = 0; i < count - 1; i++) sum += bytes[i];
+  r.expected = (~sum) & 0xff;
+
+  r.upper = !/[a-f]/.test(line.slice(start + 2, needed));
+  if (needed < end) r.error = `${end - needed} caractère(s) en trop après la somme de contrôle`;
+  return r;
+}
+
+const isValid = r => r.error === null && !r.blank && r.kind >= 0;
+const isData = r => r.kind >= 1 && r.kind <= 3;
+const checksumOk = r => r.checksum === r.expected;
+
+/** Recalcule la somme de contrôle et régénère le texte de la ligne. */
+function rebuildRecord(r) {
+  if (!isValid(r)) return;
+  const byteCount = r.addressBytes + r.data.length + 1;
+  let sum = byteCount;
+  for (let i = r.addressBytes - 1; i >= 0; i--) sum += (r.address >>> (i * 8)) & 0xff;
+  for (const b of r.data) sum += b;
+  r.expected = r.checksum = (~sum) & 0xff;
+
+  let s = r.leading + (r.upper ? "S" : "s") + r.kind + hex2(byteCount, r.upper);
+  for (let i = r.addressBytes - 1; i >= 0; i--) s += hex2((r.address >>> (i * 8)) & 0xff, r.upper);
+
+  r.typeOff = r.leading.length + 1;
+  r.countOff = r.leading.length + 2;
+  r.addrOff = r.leading.length + 4;
+  r.dataOff = r.data.length > 0 ? r.addrOff + r.addressBytes * 2 : -1;
+  for (const b of r.data) s += hex2(b, r.upper);
+  r.cksOff = r.leading.length + 4 + (byteCount - 1) * 2;
+  r.raw = s + hex2(r.checksum, r.upper);
+}
+
+class SRecordFile {
+  constructor(text, name) {
+    this.name = name;
+    this.lineEnding = text.includes("\r\n") ? "\r\n" : "\n";
+    this.endsWithNewLine = text.endsWith("\n");
+    this.records = text.split("\n").map((l, i) => parseRecord(l.endsWith("\r") ? l.slice(0, -1) : l, i + 1));
+    if (this.endsWithNewLine && this.records.length && this.records.at(-1).raw.length === 0) this.records.pop();
+
+    this.undoStack = [];
+    this.redoStack = [];
+    this.current = null;
+    this.modified = new Set();
+    this.dirty = false;
+    this.buildImage();
+  }
+
+  buildImage() {
+    this.segments = [];
+    this.errorCount = 0;
+    this.badChecksumCount = 0;
+    this.header = null;
+    this.startAddress = null;
+
+    const data = [], byteRecord = [], byteOffset = [];
+    let current = null;
+
+    for (let i = 0; i < this.records.length; i++) {
+      const r = this.records[i];
+      r.flatOffset = -1;
+      if (r.blank) continue;
+      if (!isValid(r)) { this.errorCount++; continue; }
+      if (!checksumOk(r)) this.badChecksumCount++;
+
+      if (r.kind === 0 && this.header === null) this.header = decodeAscii(r.data);
+      if (r.kind >= 7 && r.kind <= 9 && this.startAddress === null) this.startAddress = r.address;
+      if (!isData(r) || r.data.length === 0) continue;
+
+      if (!current || r.address !== current.startAddress + current.length) {
+        current = { index: this.segments.length, startAddress: r.address, flatStart: data.length, length: 0 };
+        this.segments.push(current);
+      }
+      r.flatOffset = data.length;
+      for (let k = 0; k < r.data.length; k++) { data.push(r.data[k]); byteRecord.push(i); byteOffset.push(k); }
+      current.length += r.data.length;
+    }
+
+    this.data = Uint8Array.from(data);
+    this.byteRecord = Int32Array.from(byteRecord);
+    this.byteOffset = Int32Array.from(byteOffset);
+  }
+
+  get length() { return this.data.length; }
+
+  segmentOf(flat) {
+    let lo = 0, hi = this.segments.length - 1;
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (this.segments[mid].flatStart <= flat) lo = mid; else hi = mid - 1; }
+    return this.segments[lo];
+  }
+  addressOf(flat) { const s = this.segmentOf(flat); return s.startAddress + (flat - s.flatStart); }
+  recordOf(flat) { return this.records[this.byteRecord[flat]]; }
+
+  indexOfAddress(address) {
+    for (const s of this.segments)
+      if (address >= s.startAddress && address < s.startAddress + s.length)
+        return s.flatStart + (address - s.startAddress);
+    return -1;
+  }
+
+  flatOfRecord(index) {
+    if (this.records[index]?.flatOffset >= 0) return this.records[index].flatOffset;
+    for (let i = index + 1; i < this.records.length; i++) if (this.records[i].flatOffset >= 0) return this.records[i].flatOffset;
+    for (let i = index - 1; i >= 0; i--) {
+      const r = this.records[i];
+      if (r.flatOffset >= 0) return r.flatOffset + r.data.length - 1;
+    }
+    return -1;
+  }
+
+  beginEdit(label) { this.current = { label, edits: [] }; }
+  endEdit() {
+    if (!this.current) return;
+    if (this.current.edits.length) { this.undoStack.push(this.current); this.redoStack.length = 0; this.dirty = true; }
+    this.current = null;
+  }
+
+  /** Écrit un octet et régénère la ligne S-record (somme de contrôle recalculée). */
+  setByte(flat, value) {
+    if (flat < 0 || flat >= this.data.length) return false;
+    const old = this.data[flat];
+    if (old === value) return false;
+    const standalone = !this.current;
+    if (standalone) this.beginEdit("Modification d'octet");
+    this.applyByte(flat, value);
+    this.current.edits.push({ flat, old, value });
+    if (standalone) this.endEdit();
+    return true;
+  }
+
+  applyByte(flat, value) {
+    this.data[flat] = value;
+    const r = this.records[this.byteRecord[flat]];
+    r.data[this.byteOffset[flat]] = value;
+    rebuildRecord(r);
+    this.modified.add(flat);
+  }
+
+  undo() {
+    const g = this.undoStack.pop();
+    if (!g) return false;
+    for (let i = g.edits.length - 1; i >= 0; i--) this.applyByte(g.edits[i].flat, g.edits[i].old);
+    this.redoStack.push(g);
+    this.dirty = this.undoStack.length > 0;
+    return true;
+  }
+
+  redo() {
+    const g = this.redoStack.pop();
+    if (!g) return false;
+    for (const e of g.edits) this.applyByte(e.flat, e.value);
+    this.undoStack.push(g);
+    this.dirty = true;
+    return true;
+  }
+
+  repairAllChecksums() {
+    let fixed = 0;
+    for (const r of this.records) {
+      if (!isValid(r) || checksumOk(r)) continue;
+      rebuildRecord(r);
+      fixed++;
+    }
+    if (fixed) { this.badChecksumCount = 0; this.dirty = true; this.undoStack.length = 0; this.redoStack.length = 0; }
+    return fixed;
+  }
+
+  toText() {
+    let s = "";
+    for (let i = 0; i < this.records.length; i++) {
+      s += this.records[i].raw;
+      if (i < this.records.length - 1 || this.endsWithNewLine) s += this.lineEnding;
+    }
+    return s;
+  }
+
+  find(pattern, from) {
+    if (!pattern.length || this.data.length < pattern.length) return -1;
+    const limit = this.data.length - pattern.length;
+    const match = at => { for (let k = 0; k < pattern.length; k++) if (this.data[at + k] !== pattern[k]) return false; return true; };
+    for (let i = Math.max(0, from); i <= limit; i++) if (match(i)) return i;
+    for (let i = 0; i < Math.min(from, limit + 1); i++) if (match(i)) return i;
+    return -1;
+  }
+}
+
+function decodeAscii(bytes) {
+  let s = "";
+  for (const b of bytes) s += b >= 0x20 && b < 0x7f ? String.fromCharCode(b) : ".";
+  return s;
+}
+
+/* ==================================================================== */
+/*  Inspecteur de données — port de Model/DataTypes.cs                  */
+/* ==================================================================== */
+
+const TYPES = [
+  { id: "bin", label: "Binaire (8 bits)", size: 1 },
+  { id: "i8", label: "Entier 8 bits signé", size: 1, signed: true },
+  { id: "u8", label: "Entier 8 bits non signé", size: 1 },
+  { id: "i16", label: "Entier 16 bits signé", size: 2, signed: true },
+  { id: "u16", label: "Entier 16 bits non signé", size: 2 },
+  { id: "i24", label: "Entier 24 bits signé", size: 3, signed: true },
+  { id: "u24", label: "Entier 24 bits non signé", size: 3 },
+  { id: "i32", label: "Entier 32 bits signé", size: 4, signed: true },
+  { id: "u32", label: "Entier 32 bits non signé", size: 4 },
+  { id: "i64", label: "Entier 64 bits signé", size: 8, signed: true },
+  { id: "u64", label: "Entier 64 bits non signé", size: 8 },
+  { id: "f32", label: "Flottant 32 bits", size: 4, real: true },
+  { id: "f64", label: "Flottant 64 bits", size: 8, real: true },
+  { id: "chr", label: "Caractère", size: 1 },
+  { id: "utf8", label: "Chaîne UTF-8", size: 0, readOnly: true },
+  { id: "utf16", label: "Chaîne UTF-16", size: 0, readOnly: true },
+];
+const STRING_PREVIEW = 32;
+const endianNeutral = t => t.size === 1 || t.id === "utf8";
+
+/** Entier non signé porté par les octets, en BigInt pour couvrir le 64 bits. */
+function toBig(bytes, little) {
+  let v = 0n;
+  for (let i = bytes.length - 1; i >= 0; i--) v = (v << 8n) | BigInt(bytes[little ? i : bytes.length - 1 - i]);
+  return v;
+}
+function signExtend(raw, size) {
+  const bits = BigInt(size * 8);
+  const signBit = 1n << (bits - 1n);
+  return raw & signBit ? raw - (1n << bits) : raw;
+}
+/** BitConverter travaille en petit-boutiste : inverser pour lire en gros-boutiste. */
+function realValue(bytes, size, little) {
+  const view = new DataView(new ArrayBuffer(size));
+  for (let i = 0; i < size; i++) view.setUint8(i, bytes[i]);
+  return size === 4 ? view.getFloat32(0, little) : view.getFloat64(0, little);
+}
+
+function formatValue(type, bytes, little) {
+  if (type.size > 0 && bytes.length < type.size) return "—";
+  switch (type.id) {
+    case "bin": {
+      const s = bytes[0].toString(2).padStart(8, "0");
+      return s.slice(0, 4) + " " + s.slice(4);
+    }
+    case "chr": return describeByte(bytes[0]);
+    case "utf8": return quote(decodeText(bytes, "utf-8"));
+    case "utf16": return quote(decodeText(bytes, little ? "utf-16le" : "utf-16be"));
+    case "f32": return String(realValue(bytes, 4, little));
+    case "f64": return String(realValue(bytes, 8, little));
+  }
+  const raw = toBig(bytes.subarray(0, type.size), little);
+  return (type.signed ? signExtend(raw, type.size) : raw).toString();
+}
+
+/** Convertit une saisie en octets à écrire, dans l'ordre du fichier. */
+function parseValue(type, text, little) {
+  text = text.trim();
+  if (!text) return null;
+
+  if (type.id === "bin") {
+    const bits = text.replace(/\s/g, "");
+    if (!bits.length || bits.length > 8 || /[^01]/.test(bits)) return null;
+    return Uint8Array.of(parseInt(bits, 2));
+  }
+  if (type.id === "chr") {
+    const direct = parseIntegerText(text);
+    if (direct !== null && direct >= 0n && direct <= 255n) return Uint8Array.of(Number(direct));
+    if (text.length !== 1 || text.charCodeAt(0) > 0xff) return null;
+    return Uint8Array.of(text.charCodeAt(0));
+  }
+  if (type.real) {
+    const v = parseRealText(text);
+    if (v === null) return null;
+    const view = new DataView(new ArrayBuffer(type.size));
+    if (type.size === 4) view.setFloat32(0, v, little); else view.setFloat64(0, v, little);
+    return new Uint8Array(view.buffer);
+  }
+
+  let raw = parseIntegerText(text);
+  if (raw === null) return null;
+  const bits = BigInt(type.size * 8);
+  if (type.signed) {
+    const limit = (1n << (bits - 1n));
+    if (raw >= limit || raw < -limit) return null;
+    if (raw < 0n) raw += 1n << bits;
+  } else {
+    if (raw < 0n || raw >= 1n << bits) return null;
+  }
+
+  const out = new Uint8Array(type.size);
+  for (let i = 0; i < type.size; i++)
+    out[little ? i : type.size - 1 - i] = Number((raw >> BigInt(i * 8)) & 0xffn);
+  return out;
+}
+
+/** Accepte le décimal signé et la notation 0x. */
+function parseIntegerText(text) {
+  const negative = text.startsWith("-");
+  const body = negative ? text.slice(1) : text;
+  try {
+    if (/^0[xX][0-9a-fA-F]+$/.test(body)) return negative ? -BigInt(body) : BigInt(body);
+    if (/^\d+$/.test(body)) return negative ? -BigInt(body) : BigInt(body);
+  } catch { /* débordement BigInt */ }
+  return null;
+}
+/** Accepte indifféremment la virgule et le point comme séparateur décimal. */
+function parseRealText(text) {
+  const normalized = text.includes(",") && !text.includes(".") ? text.replace(",", ".") : text;
+  if (!/^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(normalized)) return null;
+  const v = Number(normalized);
+  return Number.isNaN(v) ? null : v;
+}
+
+function decodeText(bytes, encoding) {
+  let s;
+  try { s = new TextDecoder(encoding, { fatal: false }).decode(bytes); } catch { return ""; }
+  let out = "";
+  for (const c of s) {
+    if (c === "\0" || c === "�" || c < " ") break;
+    out += c;
+  }
+  return out;
+}
+const quote = s => (s.length ? `« ${s} »` : "—");
+const CONTROL_NAMES = { 0x00: "NUL", 0x09: "TAB", 0x0a: "LF", 0x0d: "CR", 0x1b: "ESC", 0x20: "espace", 0x7f: "DEL" };
+function describeByte(b) {
+  if (b in CONTROL_NAMES) return CONTROL_NAMES[b];
+  return b > 0x20 && b < 0x7f ? String.fromCharCode(b) : "0x" + hex2(b);
+}
+
+/* ==================================================================== */
+/*  État de l'interface                                                 */
+/* ==================================================================== */
+
+const ROW_H = 20;
+const GROUP = 8;
+
+const ui = {
+  file: null,
+  perRow: 16,
+  caret: 0,
+  anchor: 0,
+  nibble: 0,
+  pane: "hex",          // "hex" | "ascii"
+  columnMode: false,
+  segFirstRow: [],
+  segRowCount: [],
+  segLead: [],
+  totalRows: 0,
+  colRect: null,
+  lastPattern: null,
+  dragging: false,
+};
+
+const $ = id => document.getElementById(id);
+const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/* -- disposition de la vue hexadécimale ------------------------------ */
+
+function rebuildLayout() {
+  const f = ui.file;
+  ui.segFirstRow = []; ui.segRowCount = []; ui.segLead = [];
+  let row = 0;
+  if (f) {
+    for (let i = 0; i < f.segments.length; i++) {
+      if (i > 0) row++;                                  // ligne marquant la discontinuité
+      const s = f.segments[i];
+      const lead = s.startAddress % ui.perRow;
+      ui.segLead.push(lead);
+      ui.segFirstRow.push(row);
+      ui.segRowCount.push(Math.ceil((lead + s.length) / ui.perRow));
+      row += ui.segRowCount[i];
+    }
+  }
+  ui.totalRows = row;
+  $("hexBody").style.height = row * ROW_H + "px";
+  $("sourceBody").style.height = (f ? f.records.length * ROW_H : 0) + "px";
+}
+
+function segmentAtRow(row) {
+  if (!ui.segFirstRow.length || row < 0) return { index: -1, header: false };
+  let lo = 0, hi = ui.segFirstRow.length - 1;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (ui.segFirstRow[mid] <= row) lo = mid; else hi = mid - 1; }
+  if (row < ui.segFirstRow[lo] + ui.segRowCount[lo]) return { index: lo, header: false };
+  return { index: lo + 1 < ui.segFirstRow.length ? lo + 1 : -1, header: true };
+}
+
+function locate(flat) {
+  const f = ui.file;
+  if (!f || flat < 0 || flat >= f.length) return null;
+  const s = f.segmentOf(flat);
+  const offset = ui.segLead[s.index] + (flat - s.flatStart);
+  return { row: ui.segFirstRow[s.index] + Math.floor(offset / ui.perRow), col: offset % ui.perRow };
+}
+
+function flatAt(row, col) {
+  const f = ui.file;
+  if (!f || col < 0 || col >= ui.perRow) return -1;
+  const { index, header } = segmentAtRow(row);
+  if (index < 0 || header) return -1;
+  const s = f.segments[index];
+  const i = (row - ui.segFirstRow[index]) * ui.perRow + col - ui.segLead[index];
+  return i >= 0 && i < s.length ? s.flatStart + i : -1;
+}
+
+/* -- sélection ------------------------------------------------------- */
+
+const hasSelection = () => ui.anchor !== ui.caret;
+
+function updateColumnRect() {
+  const a = locate(ui.anchor), c = locate(ui.caret);
+  ui.colRect = a && c ? {
+    r1: Math.min(a.row, c.row), r2: Math.max(a.row, c.row),
+    c1: Math.min(a.col, c.col), c2: Math.max(a.col, c.col),
+  } : null;
+}
+
+function isSelected(flat) {
+  if (!hasSelection()) return false;
+  if (!ui.columnMode) return flat >= Math.min(ui.anchor, ui.caret) && flat <= Math.max(ui.anchor, ui.caret);
+  const p = locate(flat), r = ui.colRect;
+  return !!p && !!r && p.row >= r.r1 && p.row <= r.r2 && p.col >= r.c1 && p.col <= r.c2;
+}
+
+function* selectionBytes() {
+  const f = ui.file;
+  if (!f) return;
+  if (!hasSelection()) { if (ui.caret < f.length) yield ui.caret; return; }
+  if (!ui.columnMode) {
+    for (let i = Math.min(ui.anchor, ui.caret); i <= Math.max(ui.anchor, ui.caret); i++) yield i;
+    return;
+  }
+  const r = ui.colRect;
+  if (!r) return;
+  for (let row = r.r1; row <= r.r2; row++)
+    for (let col = r.c1; col <= r.c2; col++) {
+      const flat = flatAt(row, col);
+      if (flat >= 0) yield flat;
+    }
+}
+function selectionCount() {
+  if (!hasSelection()) return 0;
+  if (!ui.columnMode) return Math.abs(ui.caret - ui.anchor) + 1;
+  let n = 0;
+  for (const _ of selectionBytes()) n++;
+  return n;
+}
+
+function setCaret(flat, extend, reveal = true) {
+  const f = ui.file;
+  if (!f || !f.length) return;
+  flat = Math.max(0, Math.min(flat, f.length - 1));
+  ui.caret = flat;
+  if (!extend) ui.anchor = flat;
+  ui.nibble = 0;
+  updateColumnRect();
+  if (reveal) revealCaret();
+  renderAll();
+}
+
+function revealCaret() {
+  const p = locate(ui.caret);
+  if (!p) return;
+  const scroll = $("hexScroll");
+  const top = p.row * ROW_H;
+  if (top < scroll.scrollTop) scroll.scrollTop = top;
+  else if (top + ROW_H > scroll.scrollTop + scroll.clientHeight) scroll.scrollTop = top + ROW_H - scroll.clientHeight;
+
+  const src = $("sourceScroll");
+  const line = ui.file.byteRecord[ui.caret] * ROW_H;
+  if (line < src.scrollTop) src.scrollTop = line;
+  else if (line + ROW_H > src.scrollTop + src.clientHeight) src.scrollTop = line + ROW_H - src.clientHeight;
+}
+
+/* -- rendu de la vue hexadécimale ------------------------------------ */
+
+function renderHexHeader() {
+  let s = " ".repeat(9);
+  for (let c = 0; c < ui.perRow; c++) s += (c % GROUP === 0 && c > 0 ? " " : "") + " " + hex2(c) ;
+  s += "   ";
+  for (let c = 0; c < ui.perRow; c++) s += (c & 0xf).toString(16).toUpperCase();
+  $("hexHead").textContent = s;
+}
+
+function renderHex() {
+  const f = ui.file, body = $("hexBody"), scroll = $("hexScroll");
+  if (!f) return;
+
+  const first = Math.max(0, Math.floor(scroll.scrollTop / ROW_H) - 1);
+  const last = Math.min(ui.totalRows - 1, first + Math.ceil(scroll.clientHeight / ROW_H) + 2);
+  const caretPos = locate(ui.caret);
+  const out = [];
+
+  for (let row = first; row <= last; row++) {
+    const { index, header } = segmentAtRow(row);
+    if (index < 0) continue;
+    const y = row * ROW_H;
+
+    if (header) {
+      const prev = f.segments[index - 1], next = f.segments[index];
+      const gap = next.startAddress - (prev.startAddress + prev.length);
+      out.push(`<div class="row gap" style="top:${y}px">···· discontinuité : fin 0x${
+        (prev.startAddress + prev.length).toString(16).toUpperCase().padStart(8, "0")} → reprise 0x${
+        next.startAddress.toString(16).toUpperCase().padStart(8, "0")} (saut de ${gap} octets) ····</div>`);
+      continue;
+    }
+
+    const s = f.segments[index];
+    const rowFirst = (row - ui.segFirstRow[index]) * ui.perRow - ui.segLead[index];
+    const rowAddress = s.startAddress - ui.segLead[index] + (row - ui.segFirstRow[index]) * ui.perRow;
+
+    let hexPart = "", asciiPart = "";
+    for (let c = 0; c < ui.perRow; c++) {
+      const i = rowFirst + c;
+      const group = c > 0 && c % GROUP === 0 ? " g" : "";
+      if (i < 0 || i >= s.length) {
+        hexPart += `<span class="b${group}"> </span>`;
+        asciiPart += `<span class="a"> </span>`;
+        continue;
+      }
+      const flat = s.flatStart + i;
+      const b = f.data[flat];
+      let cls = "";
+      if (!checksumOk(f.recordOf(flat))) cls += " badck";
+      if (f.modified.has(flat)) cls += " mod";
+      if (isSelected(flat)) cls += " sel";
+      const caretHere = flat === ui.caret;
+      const hexCaret = caretHere ? (ui.pane === "hex" ? " cur" : " cur off") : "";
+      const asciiCaret = caretHere ? (ui.pane === "ascii" ? " cur" : " cur off") : "";
+      const printable = b >= 0x20 && b < 0x7f;
+      hexPart += `<span class="b${group}${cls}${hexCaret}">${hex2(b)}</span>`;
+      asciiPart += `<span class="a${cls}${asciiCaret}${printable ? "" : " np"}">${printable ? esc(String.fromCharCode(b)) : "."}</span>`;
+    }
+
+    const hl = caretPos && caretPos.row === row ? " hl" : "";
+    out.push(`<div class="row${hl}" style="top:${y}px" data-row="${row}">` +
+      `<span class="addr">${rowAddress.toString(16).toUpperCase().padStart(8, "0")}</span>` +
+      hexPart + `<span class="asciiSep">│</span>` + asciiPart + `</div>`);
+  }
+  body.innerHTML = out.join("");
+}
+
+/* -- rendu du panneau source ----------------------------------------- */
+
+function renderSource() {
+  const f = ui.file, body = $("sourceBody"), scroll = $("sourceScroll");
+  if (!f) { body.innerHTML = ""; return; }
+
+  const first = Math.max(0, Math.floor(scroll.scrollTop / ROW_H) - 1);
+  const last = Math.min(f.records.length - 1, first + Math.ceil(scroll.clientHeight / ROW_H) + 2);
+  const caretRecord = f.length ? f.byteRecord[ui.caret] : -1;
+  const out = [];
+
+  for (let line = first; line <= last; line++) {
+    const r = f.records[line];
+    const cls = line === caretRecord ? " hl" : (r.error ? " err" : "");
+    out.push(`<div class="srow${cls}" style="top:${line * ROW_H}px" data-line="${line}">` +
+      `<span class="ln">${line + 1}</span>${renderRecord(r, f)}</div>`);
+  }
+  body.innerHTML = out.join("");
+}
+
+function renderRecord(r, f) {
+  if (r.blank) return `<span class="blank">·</span>`;
+  if (!isValid(r) && r.kind < 0) return `<span class="f-bad">${esc(r.raw)}</span>`;
+
+  const raw = r.raw;
+  let s = `<span class="f-type">${esc(raw.slice(r.typeOff - 1, r.typeOff + 1))}</span>` +
+          `<span class="f-count">${esc(raw.substr(r.countOff, 2))}</span>` +
+          `<span class="f-addr">${esc(raw.substr(r.addrOff, r.addressBytes * 2))}</span>`;
+
+  if (r.dataOff >= 0) {
+    if (r.flatOffset < 0) {
+      // Enregistrement hors image mémoire (S0, S5..S9) : aucun octet à mettre en correspondance.
+      s += esc(raw.substr(r.dataOff, r.data.length * 2));
+    } else {
+      for (let i = 0; i < r.data.length; i++) {
+        const flat = r.flatOffset + i;
+        let cls = "d";
+        if (f.modified.has(flat)) cls += " mod";
+        if (flat === ui.caret) cls += " cur";
+        else if (isSelected(flat)) cls += " sel";
+        s += `<span class="${cls}">${esc(raw.substr(r.dataOff + i * 2, 2))}</span>`;
+      }
+    }
+  }
+
+  s += `<span class="${checksumOk(r) ? "f-ok" : "f-bad"}">${esc(raw.substr(r.cksOff, 2))}</span>`;
+  const tail = r.cksOff + 2;
+  if (tail < raw.length) s += `<span class="f-bad">${esc(raw.slice(tail))}</span>`;
+  return s;
+}
+
+/* -- rendu de l'inspecteur ------------------------------------------- */
+
+function buildInspector() {
+  $("inspectorBody").innerHTML = TYPES.map((t, i) => {
+    const cell = little => t.readOnly || (little === false && endianNeutral(t))
+      ? `<td>${little === false && endianNeutral(t) ? "" : `<input readonly data-t="${i}">`}</td>`
+      : `<td><input data-t="${i}" data-le="${little ? 1 : 0}" spellcheck="false"></td>`;
+    return `<tr data-t="${i}"><td class="name">${t.label}</td>${cell(true)}${cell(false)}</tr>`;
+  }).join("");
+
+  $("inspectorBody").addEventListener("change", e => {
+    const input = e.target;
+    if (!(input instanceof HTMLInputElement) || input.readOnly) return;
+    applyInspectorEdit(TYPES[+input.dataset.t], input.value, input.dataset.le === "1");
+  });
+}
+
+function renderInspector() {
+  const f = ui.file;
+  const rows = $("inspectorBody").rows;
+  if (!f || !f.length) {
+    $("inspectorHead").textContent = "Inspecteur de données";
+    for (const row of rows) for (const inp of row.querySelectorAll("input")) inp.value = "";
+    return;
+  }
+
+  // Les octets s'arrêtent à la fin du segment : au-delà, l'adresse n'est plus contiguë.
+  const s = f.segmentOf(ui.caret);
+  const available = s.flatStart + s.length - ui.caret;
+  $("inspectorHead").textContent =
+    `Adresse 0x${f.addressOf(ui.caret).toString(16).toUpperCase().padStart(8, "0")} — ${available} octet(s) disponibles`;
+
+  const window_ = f.data.subarray(ui.caret, ui.caret + available);
+  for (const row of rows) {
+    const t = TYPES[+row.dataset.t];
+    const length = t.size > 0 ? (t.size <= available ? t.size : 0) : Math.min(available, STRING_PREVIEW);
+    const enough = length > 0;
+    row.classList.toggle("na", !enough);
+    const inputs = row.querySelectorAll("input");
+    if (inputs[0]) inputs[0].value = enough ? formatValue(t, window_.subarray(0, length), true) : "—";
+    if (inputs[1]) inputs[1].value = enough ? formatValue(t, window_.subarray(0, length), false) : "—";
+    for (const inp of inputs) inp.title = inp.value;
+  }
+}
+
+function applyInspectorEdit(type, text, little) {
+  const f = ui.file;
+  if (!f) return;
+  const s = f.segmentOf(ui.caret);
+  const available = s.flatStart + s.length - ui.caret;
+
+  if (type.size > available) {
+    alert(`Il ne reste que ${available} octet(s) dans ce segment.`);
+    renderInspector();
+    return;
+  }
+  const bytes = parseValue(type, text, little);
+  if (!bytes) {
+    alert(`« ${text} » n'est pas une valeur valide pour le type ${type.label}.`);
+    renderInspector();
+    return;
+  }
+
+  f.beginEdit("Saisie " + type.label);
+  for (let i = 0; i < bytes.length && ui.caret + i < f.length; i++) f.setByte(ui.caret + i, bytes[i]);
+  f.endEdit();
+  renderAll();
+}
+
+/* -- barre d'état ---------------------------------------------------- */
+
+function renderStatus() {
+  const f = ui.file;
+  if (!f) {
+    $("stFile").textContent = "Aucun fichier — ouvrez un .s19 ou déposez-le sur la page";
+    $("stRecord").textContent = $("stAddr").textContent = $("stSel").textContent = $("stMode").textContent = "";
+    return;
+  }
+  const warn = f.errorCount || f.badChecksumCount;
+  $("stFile").innerHTML =
+    `<b>${esc(f.name)}</b>${f.dirty ? " *" : ""} · ${f.records.length} lignes · ${f.length} octets · ` +
+    `${f.segments.length} segment(s)` +
+    (f.errorCount ? ` · <span class="warn">${f.errorCount} ligne(s) invalide(s)</span>` : "") +
+    (f.badChecksumCount ? ` · <span class="warn">${f.badChecksumCount} somme(s) fausse(s)</span>` : "") +
+    (f.header ? ` · en-tête « ${esc(f.header)} »` : "");
+  $("stFile").classList.toggle("warn", false);
+
+  if (!f.length) { $("stRecord").textContent = $("stAddr").textContent = ""; return; }
+  const r = f.recordOf(ui.caret), b = f.data[ui.caret];
+  $("stRecord").innerHTML = `ligne <b>${r.lineNumber}</b> · S${r.kind} · somme ` +
+    (checksumOk(r) ? "OK" : `<span class="warn">FAUSSE</span>`);
+  $("stAddr").innerHTML = `adr <b>0x${f.addressOf(ui.caret).toString(16).toUpperCase().padStart(8, "0")}</b>` +
+    ` · dép 0x${ui.caret.toString(16).toUpperCase()} · 0x${hex2(b)} = ${b} = « ${
+      b >= 0x20 && b < 0x7f ? esc(String.fromCharCode(b)) : "."} »`;
+  const n = selectionCount();
+  $("stSel").textContent = n ? `${n} octet(s) sélectionné(s)` : "aucune sélection";
+  $("stMode").textContent = ui.columnMode ? "sélection colonne" : "sélection normale";
+
+  $("btnUndo").disabled = !f.undoStack.length;
+  $("btnRedo").disabled = !f.redoStack.length;
+  $("btnSave").disabled = false;
+  document.title = `${f.name}${f.dirty ? " *" : ""} — SRecordEditor`;
+}
+
+function renderAll() { renderHex(); renderSource(); renderInspector(); renderStatus(); }
+
+/* ==================================================================== */
+/*  Interactions                                                        */
+/* ==================================================================== */
+
+function loadText(text, name) {
+  ui.file = new SRecordFile(text, name);
+  ui.caret = ui.anchor = 0;
+  ui.nibble = 0;
+  $("welcome")?.remove();
+  rebuildLayout();
+  updateColumnRect();
+  $("hexScroll").scrollTop = 0;
+  $("sourceScroll").scrollTop = 0;
+  renderHexHeader();
+  renderAll();
+  $("hexScroll").focus();
+
+  if (!ui.file.length)
+    alert("Aucune donnée S-record exploitable n'a été trouvée dans ce fichier.");
+}
+
+function openFiles(files) {
+  const file = files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => loadText(String(reader.result), file.name);
+  reader.readAsText(file);
+}
+
+function saveFile() {
+  const f = ui.file;
+  if (!f) return;
+  const blob = new Blob([f.toText()], { type: "text/plain" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = f.name;
+  a.click();
+  URL.revokeObjectURL(a.href);
+  f.dirty = false;
+  f.modified.clear();
+  renderAll();
+}
+
+/* -- clic dans les vues ---------------------------------------------- */
+
+function hexHitTest(event) {
+  const target = event.target.closest(".b, .a");
+  if (!target) return null;
+  const row = +target.closest(".row").dataset.row;
+  const cells = [...target.parentElement.children];
+  const isAscii = target.classList.contains("a");
+  let col = 0;
+  for (const cell of cells) {
+    if (cell === target) break;
+    if (cell.classList.contains(isAscii ? "a" : "b")) col++;
+  }
+  return { flat: flatAt(row, col), pane: isAscii ? "ascii" : "hex" };
+}
+
+$("hexBody").addEventListener("mousedown", e => {
+  const hit = hexHitTest(e);
+  if (!hit || hit.flat < 0) return;
+  ui.pane = hit.pane;
+  ui.dragging = true;
+  setCaret(hit.flat, e.shiftKey);
+  $("hexScroll").focus();
+  e.preventDefault();
+});
+$("hexBody").addEventListener("mousemove", e => {
+  if (!ui.dragging) return;
+  const hit = hexHitTest(e);
+  if (hit && hit.flat >= 0) setCaret(hit.flat, true, false);
+});
+document.addEventListener("mouseup", () => { ui.dragging = false; });
+
+$("sourceBody").addEventListener("mousedown", e => {
+  const f = ui.file;
+  if (!f) return;
+  const rowEl = e.target.closest(".srow");
+  if (!rowEl) return;
+  const line = +rowEl.dataset.line;
+  const r = f.records[line];
+
+  let flat = -1;
+  const byteEl = e.target.closest(".d");
+  if (byteEl && r.flatOffset >= 0) {
+    const cells = [...byteEl.parentElement.querySelectorAll(".d")];
+    flat = r.flatOffset + cells.indexOf(byteEl);
+  } else {
+    flat = f.flatOfRecord(line);
+  }
+  if (flat >= 0) { ui.pane = "hex"; setCaret(flat, e.shiftKey); }
+  $("sourceScroll").focus();
+});
+
+$("hexScroll").addEventListener("scroll", renderHex);
+$("sourceScroll").addEventListener("scroll", renderSource);
+
+/* -- clavier --------------------------------------------------------- */
+
+function moveRow(delta, extend) {
+  const p = locate(ui.caret);
+  if (!p) return;
+  const step = delta > 0 ? 1 : -1;
+  for (let row = p.row + delta; row >= 0 && row < ui.totalRows; row += step) {
+    const flat = flatAt(row, p.col);
+    if (flat >= 0) { setCaret(flat, extend); return; }
+    const { index, header } = segmentAtRow(row);
+    if (!header && index >= 0) {
+      const s = ui.file.segments[index];
+      const i = (row - ui.segFirstRow[index]) * ui.perRow - ui.segLead[index];
+      setCaret(s.flatStart + Math.max(0, Math.min(i + p.col, s.length - 1)), extend);
+      return;
+    }
+  }
+  setCaret(delta > 0 ? ui.file.length - 1 : 0, extend);
+}
+
+function nearestInRow(row, from, step) {
+  for (let c = from; c >= 0 && c < ui.perRow; c += step) {
+    const flat = flatAt(row, c);
+    if (flat >= 0) return flat;
+  }
+  return ui.caret;
+}
+
+document.addEventListener("keydown", e => {
+  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) {
+    if (e.key === "Escape") e.target.blur();
+    return;
+  }
+
+  const ctrl = e.ctrlKey || e.metaKey;
+  if (ctrl && e.key.toLowerCase() === "i") { e.preventDefault(); toggleInspector(); return; }
+  if (ctrl && e.key.toLowerCase() === "l") { e.preventDefault(); toggleSource(); return; }
+  if (e.key === "F1") { e.preventDefault(); showHelp(); return; }
+  if (e.altKey && e.key.toLowerCase() === "c") { e.preventDefault(); setColumnMode(!ui.columnMode); return; }
+
+  const f = ui.file;
+  if (!f || !f.length) return;
+  const rows = Math.max(1, Math.floor($("hexScroll").clientHeight / ROW_H) - 1);
+
+  if (ctrl) {
+    switch (e.key.toLowerCase()) {
+      case "s": e.preventDefault(); saveFile(); return;
+      case "z": e.preventDefault(); if (f.undo()) renderAll(); return;
+      case "y": e.preventDefault(); if (f.redo()) renderAll(); return;
+      case "a": e.preventDefault(); setColumnMode(false); ui.anchor = 0; setCaret(f.length - 1, true); return;
+      case "c": e.preventDefault(); copySelection(e.shiftKey); return;
+      case "f": e.preventDefault(); doFind(); return;
+      case "g": e.preventDefault(); doGoto(); return;
+      case "home": e.preventDefault(); setCaret(0, e.shiftKey); return;
+      case "end": e.preventDefault(); setCaret(f.length - 1, e.shiftKey); return;
+    }
+    return;
+  }
+
+  switch (e.key) {
+    case "ArrowLeft": e.preventDefault(); setCaret(ui.caret - 1, e.shiftKey); return;
+    case "ArrowRight": e.preventDefault(); setCaret(ui.caret + 1, e.shiftKey); return;
+    case "ArrowUp": e.preventDefault(); moveRow(-1, e.shiftKey); return;
+    case "ArrowDown": e.preventDefault(); moveRow(1, e.shiftKey); return;
+    case "PageUp": e.preventDefault(); moveRow(-rows, e.shiftKey); return;
+    case "PageDown": e.preventDefault(); moveRow(rows, e.shiftKey); return;
+    case "Home": { e.preventDefault(); const p = locate(ui.caret); if (p) setCaret(nearestInRow(p.row, 0, 1), e.shiftKey); return; }
+    case "End": { e.preventDefault(); const p = locate(ui.caret); if (p) setCaret(nearestInRow(p.row, ui.perRow - 1, -1), e.shiftKey); return; }
+    case "Tab": e.preventDefault(); ui.pane = ui.pane === "hex" ? "ascii" : "hex"; ui.nibble = 0; renderAll(); return;
+    case "F3": e.preventDefault(); findNext(); return;
+  }
+
+  // Saisie : chiffre hexadécimal dans la colonne hex, caractère dans la colonne ASCII.
+  if (e.key.length !== 1 || e.altKey) return;
+  if (ui.pane === "hex") {
+    const d = hexDigit(e.key);
+    if (d < 0) return;
+    e.preventDefault();
+    const cur = f.data[ui.caret];
+    f.setByte(ui.caret, ui.nibble === 0 ? (cur & 0x0f) | (d << 4) : (cur & 0xf0) | d);
+    if (ui.nibble === 0) { ui.nibble = 1; renderAll(); }
+    else { ui.nibble = 0; setCaret(ui.caret + 1, false); }
+  } else {
+    const code = e.key.charCodeAt(0);
+    if (code > 0xff) return;
+    e.preventDefault();
+    f.setByte(ui.caret, code);
+    setCaret(ui.caret + 1, false);
+  }
+});
+
+/* -- commandes ------------------------------------------------------- */
+
+function setColumnMode(on) {
+  ui.columnMode = on;
+  $("btnColumn").setAttribute("aria-pressed", String(on));
+  updateColumnRect();
+  renderAll();
+}
+
+function showPane(name, visible) {
+  $("main").classList.toggle("no-" + name, !visible);
+  $(name === "source" ? "btnSource" : "btnInspector").setAttribute("aria-pressed", String(visible));
+  if (visible) renderAll();
+  else { renderHex(); renderSource(); }
+}
+const toggleInspector = () => showPane("inspector", $("main").classList.contains("no-inspector"));
+const toggleSource = () => showPane("source", $("main").classList.contains("no-source"));
+
+/** La colonne ASCII doit rester visible : sur un écran étroit, les panneaux latéraux se replient. */
+function autoLayout() {
+  const w = window.innerWidth;
+  showPane("source", w >= 1180);
+  showPane("inspector", w >= 900);
+}
+
+function copySelection(asAscii) {
+  const f = ui.file;
+  if (!f) return;
+  const parts = [];
+  for (const flat of selectionBytes()) parts.push(f.data[flat]);
+  const text = asAscii
+    ? parts.map(b => (b >= 0x20 && b < 0x7f ? String.fromCharCode(b) : ".")).join("")
+    : parts.map(b => hex2(b)).join(" ");
+  navigator.clipboard?.writeText(text);
+}
+
+function doFind() {
+  const f = ui.file;
+  if (!f?.length) return;
+  const input = prompt("Rechercher — octets hexadécimaux (ex. 4D 6F 74) ou texte entre guillemets (ex. \"Motorola\")");
+  if (input === null) return;
+  const trimmed = input.trim();
+  let pattern;
+  if (/^".*"$/.test(trimmed)) {
+    pattern = Uint8Array.from([...trimmed.slice(1, -1)].map(c => c.charCodeAt(0) & 0xff));
+  } else {
+    const digits = trimmed.replace(/[^0-9a-fA-F]/g, "");
+    if (digits.length < 2) return;
+    pattern = Uint8Array.from(digits.match(/../g).map(h => parseInt(h, 16)));
+  }
+  if (!pattern.length) return;
+  ui.lastPattern = pattern;
+  findFrom(ui.caret);
+}
+
+function findNext() { if (ui.lastPattern) findFrom(ui.caret + 1); else doFind(); }
+
+function findFrom(start) {
+  const at = ui.file.find(ui.lastPattern, start);
+  if (at < 0) { alert("Motif introuvable."); return; }
+  setColumnMode(false);
+  ui.anchor = at;
+  setCaret(at + ui.lastPattern.length - 1, true);
+}
+
+function doGoto() {
+  const f = ui.file;
+  if (!f?.length) return;
+  const input = prompt("Aller à l'adresse mémoire (hexadécimal)", f.addressOf(ui.caret).toString(16).toUpperCase());
+  if (input === null) return;
+  const address = parseInt(input.trim().replace(/^0x/i, ""), 16);
+  if (Number.isNaN(address)) return;
+  const flat = f.indexOfAddress(address);
+  if (flat < 0) { alert("Cette adresse ne correspond à aucune donnée du fichier."); return; }
+  setCaret(flat, false);
+}
+
+function showHelp() {
+  alert(
+    "Panneau gauche  : les lignes S-record brutes, colorées par champ.\n" +
+    "Panneau central : les données décodées, hexadécimal et ASCII.\n" +
+    "Panneau droit   : l'inspecteur de données.\n\n" +
+    "Le curseur est unique et partagé : cliquer d'un côté déplace l'autre.\n" +
+    "Saisir un chiffre hexadécimal ou un caractère modifie l'octet et recalcule\n" +
+    "la somme de contrôle de la ligne S-record. Les octets modifiés sont en rouge.\n\n" +
+    "Tab        colonne hexadécimale / ASCII\n" +
+    "Alt+C      sélection rectangulaire (mode colonne)\n" +
+    "Ctrl+A     tout sélectionner\n" +
+    "Ctrl+C     copier en hexadécimal   Ctrl+Maj+C  copier en ASCII\n" +
+    "Ctrl+Z / Ctrl+Y  annuler / rétablir\n" +
+    "Ctrl+F     rechercher              F3          occurrence suivante\n" +
+    "Ctrl+G     aller à une adresse     Ctrl+S      enregistrer\n" +
+    "Ctrl+I     afficher ou masquer l'inspecteur\n\n" +
+    "Aucune donnée n'est envoyée sur un serveur : tout reste dans le navigateur."
+  );
+}
+
+/* -- barre d'outils et dépôt de fichier ------------------------------- */
+
+$("btnOpen").onclick = () => $("file").click();
+$("file").onchange = e => openFiles(e.target.files);
+$("btnSave").onclick = saveFile;
+$("btnUndo").onclick = () => { if (ui.file?.undo()) renderAll(); };
+$("btnRedo").onclick = () => { if (ui.file?.redo()) renderAll(); };
+$("btnColumn").onclick = () => setColumnMode(!ui.columnMode);
+$("btnInspector").onclick = toggleInspector;
+$("btnSource").onclick = toggleSource;
+$("btnFind").onclick = doFind;
+$("btnGoto").onclick = doGoto;
+$("btnHelp").onclick = showHelp;
+$("btnSample").onclick = () => loadText(SAMPLE, "demo.s19");
+$("btnFix").onclick = () => {
+  const f = ui.file;
+  if (!f) return;
+  const fixed = f.repairAllChecksums();
+  renderAll();
+  alert(fixed ? `${fixed} somme(s) de contrôle recalculée(s).` : "Toutes les sommes de contrôle étaient déjà correctes.");
+};
+$("selPerRow").onchange = e => {
+  ui.perRow = +e.target.value;
+  rebuildLayout();
+  updateColumnRect();
+  renderHexHeader();
+  renderAll();
+};
+
+let dragDepth = 0;
+document.addEventListener("dragenter", e => { e.preventDefault(); if (++dragDepth === 1) $("drop").classList.add("on"); });
+document.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; $("drop").classList.remove("on"); } });
+document.addEventListener("dragover", e => e.preventDefault());
+document.addEventListener("drop", e => {
+  e.preventDefault();
+  dragDepth = 0;
+  $("drop").classList.remove("on");
+  openFiles(e.dataTransfer.files);
+});
+
+window.addEventListener("beforeunload", e => { if (ui.file?.dirty) e.preventDefault(); });
+window.addEventListener("resize", () => { renderHex(); renderSource(); });
+
+/* -- séparateurs déplaçables ------------------------------------------ */
+
+function makeSplitter(el, variable, fromRight) {
+  el.addEventListener("mousedown", down => {
+    down.preventDefault();
+    const move = e => {
+      const width = fromRight ? window.innerWidth - e.clientX : e.clientX;
+      document.documentElement.style.setProperty(variable, Math.max(180, Math.min(width, window.innerWidth - 360)) + "px");
+      renderHex(); renderSource();
+    };
+    const up = () => { document.removeEventListener("mousemove", move); document.removeEventListener("mouseup", up); };
+    document.addEventListener("mousemove", move);
+    document.addEventListener("mouseup", up);
+  });
+}
+makeSplitter($("split1"), "--left", false);
+makeSplitter($("split2"), "--right", true);
+
+/* -- fichier d'exemple, embarqué pour fonctionner hors ligne ---------- */
+
+const SAMPLE = [
+  "S00B000044454D4F2E533139E4",
+  "S11310004D6F746F726F6C6120532D7265636F72D4",
+  "S1131010642064656D6F3A206C65206465636F6459",
+  "S11310206167652041534349492061707061726171",
+  "S1131030697420612064726F6974652C20636F6D1C",
+  "S11310406D652064616E7320756E206564697465D6",
+  "S113105075722068657861646563696D616C2E20C2",
+  "S1131060436861717565206F637465742065646994",
+  "S1131070746520656E747261696E65206C6520729A",
+  "S11310806563616C63756C20696D6D656469617419",
+  "S1131090206465206C6120736F6D6D65206465202C",
+  "S11310A0636F6E74726F6C65206465207361206C6D",
+  "S11310B069676E652E20426C6F63203120746572FF",
+  "S10C10C06D696E65206963692EF7",
+  "S1132040030A11181F262D343B424950575E656C14",
+  "S1132050737A81888F969DA4ABB2B9C0C7CED5DC04",
+  "S1132060E3EAF1F8FF060D141B222930373E454CF4",
+  "S1132070535A61686F767D848B9299A0A7AEB5BC00",
+  "S5030011EB",
+  "S9031000EC",
+].join("\r\n") + "\r\n";
+
+buildInspector();
+renderHexHeader();
+autoLayout();
+renderStatus();
+</script>
+</body>
+</html>
