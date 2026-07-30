@@ -1,47 +1,47 @@
 # srecord-web
 
-Éditeur de fichiers Motorola S-record qui s'exécute entièrement dans le navigateur.
+Motorola S-record file editor running entirely in your browser.
 
-**▶ [Ouvrir l'éditeur](https://slio79.github.io/srecord-web/)**
+**▶ [Open the editor](https://slio79.github.io/srecord-web/)**
 
-Aucune installation, aucun compte, aucun serveur : le fichier est lu par le navigateur et n'est
-jamais téléversé. Enregistrer déclenche un simple téléchargement du fichier modifié.
+Nothing to install, no account, no server: the file is read by the browser and never uploaded.
+Saving simply downloads the modified file.
 
-## Fonctionnalités
+## Features
 
-- Analyse des enregistrements S0 à S9, adresses 16 / 24 / 32 bits, vérification des sommes de
-  contrôle et détection des discontinuités d'adresse.
-- Vue hexadécimale avec adresse, octets et **colonne ASCII à droite**, en regard des lignes
-  S-record brutes colorées champ par champ. Le curseur est unique et partagé : cliquer d'un côté
-  déplace l'autre.
-- **Inspecteur de données** : binaire, entiers 8 / 16 / 24 / 32 / 64 bits signés et non signés,
-  flottants 32 et 64 bits, caractère, chaînes UTF-8 et UTF-16, en **petit-boutiste et
-  gros-boutiste affichés simultanément**. Chaque case est éditable.
-- **Édition avec recalcul automatique de la somme de contrôle** de la ligne S-record concernée.
-  Les octets modifiés apparaissent en rouge. Annulation et rétablissement illimités.
-- Sélection normale ou rectangulaire (mode colonne), recherche, saut à une adresse.
+- Parsing of S0 to S9 records, 16 / 24 / 32-bit addresses, checksum verification and detection of
+  address discontinuities.
+- Hex view with address, bytes and an **ASCII column on the right**, alongside the raw S-record
+  lines coloured field by field. The caret is single and shared: clicking on one side moves the
+  other.
+- **Data inspector**: binary, signed and unsigned 8 / 16 / 24 / 32 / 64-bit integers, 32 and 64-bit
+  floats, character, UTF-8 and UTF-16 strings, with **little-endian and big-endian shown at the same
+  time**. Every cell is editable.
+- **Editing with automatic checksum recalculation** of the S-record line involved. Edited bytes show
+  up in red. Unlimited undo and redo.
+- Normal or rectangular (column) selection, search, jump to an address.
 
-## Raccourcis
+## Shortcuts
 
-| Raccourci | Action |
+| Shortcut | Action |
 | --- | --- |
-| <kbd>Tab</kbd> | Basculer colonne hexadécimale / ASCII |
-| <kbd>Alt</kbd>+<kbd>C</kbd> | Sélection rectangulaire (mode colonne) |
-| <kbd>Ctrl</kbd>+<kbd>A</kbd> | Tout sélectionner |
-| <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>C</kbd> | Copier en hexadécimal / en ASCII |
-| <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> | Annuler / rétablir |
-| <kbd>Ctrl</kbd>+<kbd>F</kbd> / <kbd>F3</kbd> | Rechercher / occurrence suivante |
-| <kbd>Ctrl</kbd>+<kbd>G</kbd> | Aller à une adresse |
-| <kbd>Ctrl</kbd>+<kbd>S</kbd> | Enregistrer le fichier modifié |
-| <kbd>Ctrl</kbd>+<kbd>L</kbd> / <kbd>Ctrl</kbd>+<kbd>I</kbd> | Afficher les lignes S-record / l'inspecteur |
-| <kbd>F1</kbd> | Aide |
+| <kbd>Tab</kbd> | Switch hexadecimal / ASCII column |
+| <kbd>Alt</kbd>+<kbd>C</kbd> | Rectangular (column) selection |
+| <kbd>Ctrl</kbd>+<kbd>A</kbd> | Select all |
+| <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> | Copy as hexadecimal / as ASCII |
+| <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> | Undo / redo |
+| <kbd>Ctrl</kbd>+<kbd>F</kbd> / <kbd>F3</kbd> | Find / find next |
+| <kbd>Ctrl</kbd>+<kbd>G</kbd> | Go to an address |
+| <kbd>Ctrl</kbd>+<kbd>S</kbd> | Save the modified file |
+| <kbd>Ctrl</kbd>+<kbd>L</kbd> / <kbd>Ctrl</kbd>+<kbd>I</kbd> | Show the S-record lines / the inspector |
+| <kbd>F1</kbd> | Help |
 
-## Hors ligne
+## Offline
 
-`index.html` est autonome : aucune dépendance, aucun réseau. Téléchargez le fichier et ouvrez-le
-directement, il fonctionne à l'identique.
+`index.html` is self-contained: no dependency, no network. Download the file and open it directly,
+it behaves identically.
 
-## Application Windows
+## Windows application
 
-Une version de bureau en C# / WinForms existe également, avec en plus le mode Latin-1 et l'export
-d'un dump hexadécimal en texte.
+A desktop version written in C# / WinForms also exists, adding a Latin-1 mode and a text hex-dump
+export.

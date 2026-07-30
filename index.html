@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SRecordEditor — éditeur Motorola S-record</title>
-<meta name="description" content="Éditeur de fichiers Motorola S-record dans le navigateur : vue hexadécimale, décodage ASCII, inspecteur petit et gros-boutiste, recalcul automatique des sommes de contrôle.">
+<title>SRecordEditor — Motorola S-record editor</title>
+<meta name="description" content="Motorola S-record file editor in the browser: hex view, ASCII decoding, little- and big-endian data inspector, automatic checksum recalculation.">
 <style>
 :root {
   --bg: #ffffff; --panel: #fafafb; --fg: #1a1a1c; --muted: #8a8a94; --line: #e2e2e8;
@@ -50,7 +50,7 @@ button:disabled { opacity: .45; cursor: default; }
 #main.no-inspector { grid-template-columns: var(--left, 380px) 5px 1fr 0 0; }
 #main.no-source { grid-template-columns: 0 0 1fr 5px var(--right, 430px); }
 #main.no-source.no-inspector { grid-template-columns: 0 0 1fr 0 0; }
-/* Colonnes explicites : un panneau masqué laisse sa piste vide au lieu de décaler les suivants. */
+/* Explicit columns: a hidden panel leaves its track empty instead of shifting the others. */
 #sourcePane { grid-column: 1; }
 #split1 { grid-column: 2; }
 #hexPane { grid-column: 3; }
@@ -76,7 +76,7 @@ button:disabled { opacity: .45; cursor: default; }
   font-size: 13px; white-space: pre;
 }
 
-/* -- vue hexadécimale -- */
+/* -- hex view -- */
 #hexBody .row { padding-left: 8px; }
 .addr { display: inline-block; width: 9ch; color: var(--muted); }
 .b { display: inline-block; width: 3ch; text-align: center; }
@@ -97,7 +97,7 @@ button:disabled { opacity: .45; cursor: default; }
   padding: 4px 0 4px 8px; border-bottom: 1px solid var(--line); white-space: pre; overflow: hidden;
 }
 
-/* -- vue source -- */
+/* -- source view -- */
 .ln { display: inline-block; width: 5ch; text-align: right; color: var(--muted); padding-right: 1.5ch; }
 .srow.err { background: var(--badbg); }
 .srow.hl { background: var(--rowhl); }
@@ -111,7 +111,7 @@ button:disabled { opacity: .45; cursor: default; }
 .d.mod { color: var(--bad); font-weight: 600; }
 .blank { color: var(--line); }
 
-/* -- inspecteur -- */
+/* -- inspector -- */
 #inspector { width: 100%; border-collapse: collapse; }
 #inspector th {
   text-align: left; font-size: 11px; color: var(--muted); font-weight: 600;
@@ -153,82 +153,82 @@ a { color: var(--accent); }
 <div id="toolbar">
   <span id="title">SRecordEditor <small>web</small></span>
   <div class="sep"></div>
-  <button id="btnOpen">Ouvrir…</button>
-  <button id="btnSample">Exemple</button>
-  <button id="btnSave" disabled>Enregistrer</button>
+  <button id="btnOpen">Open…</button>
+  <button id="btnSample">Sample</button>
+  <button id="btnSave" disabled>Save</button>
   <div class="sep"></div>
-  <button id="btnUndo" disabled title="Ctrl+Z">Annuler</button>
-  <button id="btnRedo" disabled title="Ctrl+Y">Rétablir</button>
+  <button id="btnUndo" disabled title="Ctrl+Z">Undo</button>
+  <button id="btnRedo" disabled title="Ctrl+Y">Redo</button>
   <div class="sep"></div>
-  <label>Octets/ligne
+  <label>Bytes/row
     <select id="selPerRow"><option>8</option><option selected>16</option><option>24</option><option>32</option></select>
   </label>
-  <button id="btnColumn" aria-pressed="false" title="Alt+C">Mode colonne</button>
+  <button id="btnColumn" aria-pressed="false" title="Alt+C">Column mode</button>
   <div class="sep"></div>
-  <button id="btnFind" title="Ctrl+F">Rechercher</button>
-  <button id="btnGoto" title="Ctrl+G">Aller à</button>
-  <button id="btnFix">Réparer les sommes</button>
+  <button id="btnFind" title="Ctrl+F">Find</button>
+  <button id="btnGoto" title="Ctrl+G">Go to</button>
+  <button id="btnFix">Fix checksums</button>
   <div class="grow"></div>
-  <button id="btnSource" aria-pressed="true" title="Ctrl+L">Lignes S-record</button>
-  <button id="btnInspector" aria-pressed="true" title="Ctrl+I">Inspecteur</button>
-  <button id="btnHelp" title="F1">Aide</button>
+  <button id="btnSource" aria-pressed="true" title="Ctrl+L">S-record lines</button>
+  <button id="btnInspector" aria-pressed="true" title="Ctrl+I">Inspector</button>
+  <button id="btnHelp" title="F1">Help</button>
   <input type="file" id="file" hidden accept=".s19,.s28,.s37,.srec,.mot,.mhx,.sx,.hex,.txt">
 </div>
 
 <div id="main">
   <section class="pane" id="sourcePane">
-    <header id="sourceHead">Lignes S-record</header>
+    <header id="sourceHead">S-record lines</header>
     <div class="scroll" id="sourceScroll" tabindex="0"><div class="spacer" id="sourceBody"></div></div>
   </section>
   <div class="splitter" id="split1"></div>
   <section class="pane" id="hexPane">
-    <header>Données décodées</header>
+    <header>Decoded data</header>
     <div id="hexHead"></div>
     <div class="scroll" id="hexScroll" tabindex="0"><div class="spacer" id="hexBody"><div id="welcome">
-      <p><b>Éditeur Motorola S-record.</b> Ouvrez un fichier <code>.s19</code>, <code>.s28</code>,
-      <code>.s37</code>, <code>.srec</code>… ou déposez-le sur la page. Rien n'est envoyé sur un
-      serveur : tout se passe dans votre navigateur.</p>
-      <p>Les données décodées apparaissent ici avec leur adresse, leur valeur hexadécimale et la
-      colonne ASCII à droite. Saisir un chiffre hexadécimal ou un caractère modifie l'octet et
-      <b>recalcule aussitôt la somme de contrôle</b> de la ligne S-record concernée.</p>
-      <p><kbd>Tab</kbd> bascule entre colonne hexadécimale et ASCII &nbsp;·&nbsp;
-      <kbd>Alt</kbd>+<kbd>C</kbd> sélection rectangulaire &nbsp;·&nbsp;
-      <kbd>Ctrl</kbd>+<kbd>I</kbd> inspecteur &nbsp;·&nbsp; <kbd>F1</kbd> aide.</p>
+      <p><b>Motorola S-record editor.</b> Open a <code>.s19</code>, <code>.s28</code>,
+      <code>.s37</code>, <code>.srec</code>… file, or drop one onto the page. Nothing is sent to a
+      server: everything happens in your browser.</p>
+      <p>The decoded data appears here with its address, its hexadecimal value and the ASCII column
+      on the right. Typing a hex digit or a character edits the byte and <b>immediately recomputes
+      the checksum</b> of the S-record line it belongs to.</p>
+      <p><kbd>Tab</kbd> switches between the hex and ASCII columns &nbsp;·&nbsp;
+      <kbd>Alt</kbd>+<kbd>C</kbd> rectangular selection &nbsp;·&nbsp;
+      <kbd>Ctrl</kbd>+<kbd>I</kbd> inspector &nbsp;·&nbsp; <kbd>F1</kbd> help.</p>
     </div></div></div>
   </section>
   <div class="splitter" id="split2"></div>
   <aside class="pane" id="inspectorPane">
-    <header id="inspectorHead">Inspecteur de données</header>
+    <header id="inspectorHead">Data inspector</header>
     <div class="scroll"><table id="inspector"><thead><tr>
-      <th>Type</th><th>Petit-boutiste</th><th>Gros-boutiste</th>
+      <th>Type</th><th>Little-endian</th><th>Big-endian</th>
     </tr></thead><tbody id="inspectorBody"></tbody></table></div>
   </aside>
 </div>
 
 <div id="status">
-  <span id="stFile">Aucun fichier</span>
+  <span id="stFile">No file</span>
   <span id="stRecord"></span>
   <span id="stAddr"></span>
   <span id="stSel"></span>
   <span id="stMode"></span>
 </div>
 
-<div id="drop">Déposez le fichier S-record</div>
+<div id="drop">Drop the S-record file</div>
 
 <script>
 "use strict";
 
 /* ==================================================================== */
-/*  Modèle S-record — port du modèle C# (src/SRecordEditor/Model)        */
+/*  S-record model — port of the C# model (src/SRecordEditor/Model)       */
 /* ==================================================================== */
 
 const ADDR_BYTES = [2, 2, 3, 4, 4, 2, 3, 4, 3, 2];
 
 const KIND_LABEL = {
-  0: "S0 en-tête", 1: "S1 données (adresse 16 bits)", 2: "S2 données (adresse 24 bits)",
-  3: "S3 données (adresse 32 bits)", 4: "S4 réservé", 5: "S5 nombre d'enregistrements (16 bits)",
-  6: "S6 nombre d'enregistrements (24 bits)", 7: "S7 adresse de démarrage (32 bits)",
-  8: "S8 adresse de démarrage (24 bits)", 9: "S9 adresse de démarrage (16 bits)",
+  0: "S0 header", 1: "S1 data (16-bit address)", 2: "S2 data (24-bit address)",
+  3: "S3 data (32-bit address)", 4: "S4 reserved", 5: "S5 record count (16-bit)",
+  6: "S6 record count (24-bit)", 7: "S7 start address (32-bit)",
+  8: "S8 start address (24-bit)", 9: "S9 start address (16-bit)",
 };
 
 function hexDigit(c) {
@@ -247,7 +247,7 @@ const hex2 = (v, upper = true) => {
   return upper ? s.toUpperCase() : s;
 };
 
-/** Analyse une ligne : enregistrement valide, ligne vide ou ligne erronée. */
+/** Parses a line: a valid record, a blank line or a malformed one. */
 function parseRecord(line, lineNumber) {
   const r = {
     lineNumber, raw: line, leading: "", upper: true, kind: -1, addressBytes: 0, address: 0,
@@ -263,11 +263,11 @@ function parseRecord(line, lineNumber) {
   if (start >= end) { r.blank = true; return r; }
   r.leading = line.slice(0, start);
 
-  if (line[start].toUpperCase() !== "S") { r.error = "La ligne ne commence pas par « S »"; return r; }
-  if (end - start < 4) { r.error = "Ligne trop courte (type + longueur attendus)"; return r; }
+  if (line[start].toUpperCase() !== "S") { r.error = "Line does not start with 'S'"; return r; }
+  if (end - start < 4) { r.error = "Line too short (type and length expected)"; return r; }
 
   const type = hexDigit(line[start + 1]);
-  if (type < 0) { r.error = `Type d'enregistrement invalide « ${line[start + 1]} »`; return r; }
+  if (type < 0) { r.error = `Invalid record type '${line[start + 1]}'`; return r; }
   r.kind = type;
   r.addressBytes = ADDR_BYTES[type];
   r.typeOff = start + 1;
@@ -275,22 +275,22 @@ function parseRecord(line, lineNumber) {
   r.addrOff = start + 4;
 
   const count = hexByte(line, start + 2);
-  if (count < 0) { r.error = "Champ longueur non hexadécimal"; return r; }
+  if (count < 0) { r.error = "Length field is not hexadecimal"; return r; }
   if (count < r.addressBytes + 1) {
-    r.error = `Longueur ${hex2(count)} trop faible pour un S${type}`;
+    r.error = `Length ${hex2(count)} too small for an S${type} record`;
     return r;
   }
 
   const needed = start + 4 + count * 2;
   if (needed > end) {
-    r.error = `Ligne tronquée : ${count} octets annoncés, ${Math.floor((end - start - 4) / 2)} présents`;
+    r.error = `Truncated line: ${count} bytes declared, ${Math.floor((end - start - 4) / 2)} present`;
     return r;
   }
 
   const bytes = new Uint8Array(count);
   for (let i = 0; i < count; i++) {
     const b = hexByte(line, start + 4 + i * 2);
-    if (b < 0) { r.error = `Caractère non hexadécimal en position ${start + 4 + i * 2 + 1}`; return r; }
+    if (b < 0) { r.error = `Non-hexadecimal character at position ${start + 4 + i * 2 + 1}`; return r; }
     bytes[i] = b;
   }
 
@@ -310,7 +310,7 @@ function parseRecord(line, lineNumber) {
   r.expected = (~sum) & 0xff;
 
   r.upper = !/[a-f]/.test(line.slice(start + 2, needed));
-  if (needed < end) r.error = `${end - needed} caractère(s) en trop après la somme de contrôle`;
+  if (needed < end) r.error = `${end - needed} extra character(s) after the checksum`;
   return r;
 }
 
@@ -318,7 +318,7 @@ const isValid = r => r.error === null && !r.blank && r.kind >= 0;
 const isData = r => r.kind >= 1 && r.kind <= 3;
 const checksumOk = r => r.checksum === r.expected;
 
-/** Recalcule la somme de contrôle et régénère le texte de la ligne. */
+/** Recomputes the checksum and regenerates the line text. */
 function rebuildRecord(r) {
   if (!isValid(r)) return;
   const byteCount = r.addressBytes + r.data.length + 1;
@@ -424,13 +424,13 @@ class SRecordFile {
     this.current = null;
   }
 
-  /** Écrit un octet et régénère la ligne S-record (somme de contrôle recalculée). */
+  /** Writes a byte and regenerates the S-record line, checksum included. */
   setByte(flat, value) {
     if (flat < 0 || flat >= this.data.length) return false;
     const old = this.data[flat];
     if (old === value) return false;
     const standalone = !this.current;
-    if (standalone) this.beginEdit("Modification d'octet");
+    if (standalone) this.beginEdit("Byte edit");
     this.applyByte(flat, value);
     this.current.edits.push({ flat, old, value });
     if (standalone) this.endEdit();
@@ -500,31 +500,31 @@ function decodeAscii(bytes) {
 }
 
 /* ==================================================================== */
-/*  Inspecteur de données — port de Model/DataTypes.cs                  */
+/*  Data inspector — port of Model/DataTypes.cs                         */
 /* ==================================================================== */
 
 const TYPES = [
-  { id: "bin", label: "Binaire (8 bits)", size: 1 },
-  { id: "i8", label: "Entier 8 bits signé", size: 1, signed: true },
-  { id: "u8", label: "Entier 8 bits non signé", size: 1 },
-  { id: "i16", label: "Entier 16 bits signé", size: 2, signed: true },
-  { id: "u16", label: "Entier 16 bits non signé", size: 2 },
-  { id: "i24", label: "Entier 24 bits signé", size: 3, signed: true },
-  { id: "u24", label: "Entier 24 bits non signé", size: 3 },
-  { id: "i32", label: "Entier 32 bits signé", size: 4, signed: true },
-  { id: "u32", label: "Entier 32 bits non signé", size: 4 },
-  { id: "i64", label: "Entier 64 bits signé", size: 8, signed: true },
-  { id: "u64", label: "Entier 64 bits non signé", size: 8 },
-  { id: "f32", label: "Flottant 32 bits", size: 4, real: true },
-  { id: "f64", label: "Flottant 64 bits", size: 8, real: true },
-  { id: "chr", label: "Caractère", size: 1 },
-  { id: "utf8", label: "Chaîne UTF-8", size: 0, readOnly: true },
-  { id: "utf16", label: "Chaîne UTF-16", size: 0, readOnly: true },
+  { id: "bin", label: "Binary (8-bit)", size: 1 },
+  { id: "i8", label: "Signed 8-bit integer", size: 1, signed: true },
+  { id: "u8", label: "Unsigned 8-bit integer", size: 1 },
+  { id: "i16", label: "Signed 16-bit integer", size: 2, signed: true },
+  { id: "u16", label: "Unsigned 16-bit integer", size: 2 },
+  { id: "i24", label: "Signed 24-bit integer", size: 3, signed: true },
+  { id: "u24", label: "Unsigned 24-bit integer", size: 3 },
+  { id: "i32", label: "Signed 32-bit integer", size: 4, signed: true },
+  { id: "u32", label: "Unsigned 32-bit integer", size: 4 },
+  { id: "i64", label: "Signed 64-bit integer", size: 8, signed: true },
+  { id: "u64", label: "Unsigned 64-bit integer", size: 8 },
+  { id: "f32", label: "32-bit float", size: 4, real: true },
+  { id: "f64", label: "64-bit float", size: 8, real: true },
+  { id: "chr", label: "Character", size: 1 },
+  { id: "utf8", label: "UTF-8 string", size: 0, readOnly: true },
+  { id: "utf16", label: "UTF-16 string", size: 0, readOnly: true },
 ];
 const STRING_PREVIEW = 32;
 const endianNeutral = t => t.size === 1 || t.id === "utf8";
 
-/** Entier non signé porté par les octets, en BigInt pour couvrir le 64 bits. */
+/** Unsigned integer carried by the bytes, as BigInt to cover the 64-bit case. */
 function toBig(bytes, little) {
   let v = 0n;
   for (let i = bytes.length - 1; i >= 0; i--) v = (v << 8n) | BigInt(bytes[little ? i : bytes.length - 1 - i]);
@@ -535,7 +535,7 @@ function signExtend(raw, size) {
   const signBit = 1n << (bits - 1n);
   return raw & signBit ? raw - (1n << bits) : raw;
 }
-/** BitConverter travaille en petit-boutiste : inverser pour lire en gros-boutiste. */
+/** Reads the bytes as a float, honouring the requested byte order. */
 function realValue(bytes, size, little) {
   const view = new DataView(new ArrayBuffer(size));
   for (let i = 0; i < size; i++) view.setUint8(i, bytes[i]);
@@ -559,7 +559,7 @@ function formatValue(type, bytes, little) {
   return (type.signed ? signExtend(raw, type.size) : raw).toString();
 }
 
-/** Convertit une saisie en octets à écrire, dans l'ordre du fichier. */
+/** Converts user input into the bytes to write, in file order. */
 function parseValue(type, text, little) {
   text = text.trim();
   if (!text) return null;
@@ -600,17 +600,17 @@ function parseValue(type, text, little) {
   return out;
 }
 
-/** Accepte le décimal signé et la notation 0x. */
+/** Accepts signed decimal and the 0x notation. */
 function parseIntegerText(text) {
   const negative = text.startsWith("-");
   const body = negative ? text.slice(1) : text;
   try {
     if (/^0[xX][0-9a-fA-F]+$/.test(body)) return negative ? -BigInt(body) : BigInt(body);
     if (/^\d+$/.test(body)) return negative ? -BigInt(body) : BigInt(body);
-  } catch { /* débordement BigInt */ }
+  } catch { /* BigInt overflow */ }
   return null;
 }
-/** Accepte indifféremment la virgule et le point comme séparateur décimal. */
+/** Accepts either comma or dot as the decimal separator. */
 function parseRealText(text) {
   const normalized = text.includes(",") && !text.includes(".") ? text.replace(",", ".") : text;
   if (!/^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(normalized)) return null;
@@ -628,15 +628,15 @@ function decodeText(bytes, encoding) {
   }
   return out;
 }
-const quote = s => (s.length ? `« ${s} »` : "—");
-const CONTROL_NAMES = { 0x00: "NUL", 0x09: "TAB", 0x0a: "LF", 0x0d: "CR", 0x1b: "ESC", 0x20: "espace", 0x7f: "DEL" };
+const quote = s => (s.length ? `“${s}”` : "—");
+const CONTROL_NAMES = { 0x00: "NUL", 0x09: "TAB", 0x0a: "LF", 0x0d: "CR", 0x1b: "ESC", 0x20: "space", 0x7f: "DEL" };
 function describeByte(b) {
   if (b in CONTROL_NAMES) return CONTROL_NAMES[b];
   return b > 0x20 && b < 0x7f ? String.fromCharCode(b) : "0x" + hex2(b);
 }
 
 /* ==================================================================== */
-/*  État de l'interface                                                 */
+/*  User interface state                                                 */
 /* ==================================================================== */
 
 const ROW_H = 20;
@@ -662,7 +662,7 @@ const ui = {
 const $ = id => document.getElementById(id);
 const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-/* -- disposition de la vue hexadécimale ------------------------------ */
+/* -- hex view layout ------------------------------------------------- */
 
 function rebuildLayout() {
   const f = ui.file;
@@ -670,7 +670,7 @@ function rebuildLayout() {
   let row = 0;
   if (f) {
     for (let i = 0; i < f.segments.length; i++) {
-      if (i > 0) row++;                                  // ligne marquant la discontinuité
+      if (i > 0) row++;                                  // line marking the address gap
       const s = f.segments[i];
       const lead = s.startAddress % ui.perRow;
       ui.segLead.push(lead);
@@ -710,7 +710,7 @@ function flatAt(row, col) {
   return i >= 0 && i < s.length ? s.flatStart + i : -1;
 }
 
-/* -- sélection ------------------------------------------------------- */
+/* -- selection ------------------------------------------------------- */
 
 const hasSelection = () => ui.anchor !== ui.caret;
 
@@ -779,7 +779,7 @@ function revealCaret() {
   else if (line + ROW_H > src.scrollTop + src.clientHeight) src.scrollTop = line + ROW_H - src.clientHeight;
 }
 
-/* -- rendu de la vue hexadécimale ------------------------------------ */
+/* -- hex view painting ----------------------------------------------- */
 
 function renderHexHeader() {
   let s = " ".repeat(9);
@@ -806,9 +806,9 @@ function renderHex() {
     if (header) {
       const prev = f.segments[index - 1], next = f.segments[index];
       const gap = next.startAddress - (prev.startAddress + prev.length);
-      out.push(`<div class="row gap" style="top:${y}px">···· discontinuité : fin 0x${
-        (prev.startAddress + prev.length).toString(16).toUpperCase().padStart(8, "0")} → reprise 0x${
-        next.startAddress.toString(16).toUpperCase().padStart(8, "0")} (saut de ${gap} octets) ····</div>`);
+      out.push(`<div class="row gap" style="top:${y}px">···· gap: ends 0x${
+        (prev.startAddress + prev.length).toString(16).toUpperCase().padStart(8, "0")} → resumes 0x${
+        next.startAddress.toString(16).toUpperCase().padStart(8, "0")} (${gap} bytes skipped) ····</div>`);
       continue;
     }
 
@@ -847,7 +847,7 @@ function renderHex() {
   body.innerHTML = out.join("");
 }
 
-/* -- rendu du panneau source ----------------------------------------- */
+/* -- source panel painting ------------------------------------------- */
 
 function renderSource() {
   const f = ui.file, body = $("sourceBody"), scroll = $("sourceScroll");
@@ -878,7 +878,7 @@ function renderRecord(r, f) {
 
   if (r.dataOff >= 0) {
     if (r.flatOffset < 0) {
-      // Enregistrement hors image mémoire (S0, S5..S9) : aucun octet à mettre en correspondance.
+      // Record outside the memory image (S0, S5..S9): no byte to map onto.
       s += esc(raw.substr(r.dataOff, r.data.length * 2));
     } else {
       for (let i = 0; i < r.data.length; i++) {
@@ -898,7 +898,7 @@ function renderRecord(r, f) {
   return s;
 }
 
-/* -- rendu de l'inspecteur ------------------------------------------- */
+/* -- inspector painting ---------------------------------------------- */
 
 function buildInspector() {
   $("inspectorBody").innerHTML = TYPES.map((t, i) => {
@@ -919,16 +919,16 @@ function renderInspector() {
   const f = ui.file;
   const rows = $("inspectorBody").rows;
   if (!f || !f.length) {
-    $("inspectorHead").textContent = "Inspecteur de données";
+    $("inspectorHead").textContent = "Data inspector";
     for (const row of rows) for (const inp of row.querySelectorAll("input")) inp.value = "";
     return;
   }
 
-  // Les octets s'arrêtent à la fin du segment : au-delà, l'adresse n'est plus contiguë.
+  // Bytes stop at the end of the segment: beyond it the address is no longer contiguous.
   const s = f.segmentOf(ui.caret);
   const available = s.flatStart + s.length - ui.caret;
   $("inspectorHead").textContent =
-    `Adresse 0x${f.addressOf(ui.caret).toString(16).toUpperCase().padStart(8, "0")} — ${available} octet(s) disponibles`;
+    `Address 0x${f.addressOf(ui.caret).toString(16).toUpperCase().padStart(8, "0")} — ${available} byte(s) available`;
 
   const window_ = f.data.subarray(ui.caret, ui.caret + available);
   for (const row of rows) {
@@ -950,51 +950,51 @@ function applyInspectorEdit(type, text, little) {
   const available = s.flatStart + s.length - ui.caret;
 
   if (type.size > available) {
-    alert(`Il ne reste que ${available} octet(s) dans ce segment.`);
+    alert(`Only ${available} byte(s) remain in this segment.`);
     renderInspector();
     return;
   }
   const bytes = parseValue(type, text, little);
   if (!bytes) {
-    alert(`« ${text} » n'est pas une valeur valide pour le type ${type.label}.`);
+    alert(`“${text}” is not a valid value for type ${type.label}.`);
     renderInspector();
     return;
   }
 
-  f.beginEdit("Saisie " + type.label);
+  f.beginEdit(type.label + " entry");
   for (let i = 0; i < bytes.length && ui.caret + i < f.length; i++) f.setByte(ui.caret + i, bytes[i]);
   f.endEdit();
   renderAll();
 }
 
-/* -- barre d'état ---------------------------------------------------- */
+/* -- status bar ------------------------------------------------------ */
 
 function renderStatus() {
   const f = ui.file;
   if (!f) {
-    $("stFile").textContent = "Aucun fichier — ouvrez un .s19 ou déposez-le sur la page";
+    $("stFile").textContent = "No file — open a .s19 or drop one onto the page";
     $("stRecord").textContent = $("stAddr").textContent = $("stSel").textContent = $("stMode").textContent = "";
     return;
   }
   const warn = f.errorCount || f.badChecksumCount;
   $("stFile").innerHTML =
-    `<b>${esc(f.name)}</b>${f.dirty ? " *" : ""} · ${f.records.length} lignes · ${f.length} octets · ` +
+    `<b>${esc(f.name)}</b>${f.dirty ? " *" : ""} · ${f.records.length} lines · ${f.length} bytes · ` +
     `${f.segments.length} segment(s)` +
-    (f.errorCount ? ` · <span class="warn">${f.errorCount} ligne(s) invalide(s)</span>` : "") +
-    (f.badChecksumCount ? ` · <span class="warn">${f.badChecksumCount} somme(s) fausse(s)</span>` : "") +
-    (f.header ? ` · en-tête « ${esc(f.header)} »` : "");
+    (f.errorCount ? ` · <span class="warn">${f.errorCount} invalid line(s)</span>` : "") +
+    (f.badChecksumCount ? ` · <span class="warn">${f.badChecksumCount} wrong checksum(s)</span>` : "") +
+    (f.header ? ` · header “${esc(f.header)}”` : "");
   $("stFile").classList.toggle("warn", false);
 
   if (!f.length) { $("stRecord").textContent = $("stAddr").textContent = ""; return; }
   const r = f.recordOf(ui.caret), b = f.data[ui.caret];
-  $("stRecord").innerHTML = `ligne <b>${r.lineNumber}</b> · S${r.kind} · somme ` +
-    (checksumOk(r) ? "OK" : `<span class="warn">FAUSSE</span>`);
-  $("stAddr").innerHTML = `adr <b>0x${f.addressOf(ui.caret).toString(16).toUpperCase().padStart(8, "0")}</b>` +
-    ` · dép 0x${ui.caret.toString(16).toUpperCase()} · 0x${hex2(b)} = ${b} = « ${
-      b >= 0x20 && b < 0x7f ? esc(String.fromCharCode(b)) : "."} »`;
+  $("stRecord").innerHTML = `line <b>${r.lineNumber}</b> · S${r.kind} · checksum ` +
+    (checksumOk(r) ? "OK" : `<span class="warn">WRONG</span>`);
+  $("stAddr").innerHTML = `addr <b>0x${f.addressOf(ui.caret).toString(16).toUpperCase().padStart(8, "0")}</b>` +
+    ` · off 0x${ui.caret.toString(16).toUpperCase()} · 0x${hex2(b)} = ${b} = “${
+      b >= 0x20 && b < 0x7f ? esc(String.fromCharCode(b)) : "."}”`;
   const n = selectionCount();
-  $("stSel").textContent = n ? `${n} octet(s) sélectionné(s)` : "aucune sélection";
-  $("stMode").textContent = ui.columnMode ? "sélection colonne" : "sélection normale";
+  $("stSel").textContent = n ? `${n} byte(s) selected` : "no selection";
+  $("stMode").textContent = ui.columnMode ? "column selection" : "normal selection";
 
   $("btnUndo").disabled = !f.undoStack.length;
   $("btnRedo").disabled = !f.redoStack.length;
@@ -1022,7 +1022,7 @@ function loadText(text, name) {
   $("hexScroll").focus();
 
   if (!ui.file.length)
-    alert("Aucune donnée S-record exploitable n'a été trouvée dans ce fichier.");
+    alert("No usable S-record data was found in this file.");
 }
 
 function openFiles(files) {
@@ -1047,7 +1047,7 @@ function saveFile() {
   renderAll();
 }
 
-/* -- clic dans les vues ---------------------------------------------- */
+/* -- clicking in the views ------------------------------------------- */
 
 function hexHitTest(event) {
   const target = event.target.closest(".b, .a");
@@ -1102,7 +1102,7 @@ $("sourceBody").addEventListener("mousedown", e => {
 $("hexScroll").addEventListener("scroll", renderHex);
 $("sourceScroll").addEventListener("scroll", renderSource);
 
-/* -- clavier --------------------------------------------------------- */
+/* -- keyboard -------------------------------------------------------- */
 
 function moveRow(delta, extend) {
   const p = locate(ui.caret);
@@ -1174,7 +1174,7 @@ document.addEventListener("keydown", e => {
     case "F3": e.preventDefault(); findNext(); return;
   }
 
-  // Saisie : chiffre hexadécimal dans la colonne hex, caractère dans la colonne ASCII.
+  // Input: a hex digit in the hex column, a character in the ASCII column.
   if (e.key.length !== 1 || e.altKey) return;
   if (ui.pane === "hex") {
     const d = hexDigit(e.key);
@@ -1193,7 +1193,7 @@ document.addEventListener("keydown", e => {
   }
 });
 
-/* -- commandes ------------------------------------------------------- */
+/* -- commands -------------------------------------------------------- */
 
 function setColumnMode(on) {
   ui.columnMode = on;
@@ -1211,7 +1211,7 @@ function showPane(name, visible) {
 const toggleInspector = () => showPane("inspector", $("main").classList.contains("no-inspector"));
 const toggleSource = () => showPane("source", $("main").classList.contains("no-source"));
 
-/** La colonne ASCII doit rester visible : sur un écran étroit, les panneaux latéraux se replient. */
+/** The ASCII column must stay visible: on a narrow screen the side panels fold away. */
 function autoLayout() {
   const w = window.innerWidth;
   showPane("source", w >= 1180);
@@ -1232,7 +1232,7 @@ function copySelection(asAscii) {
 function doFind() {
   const f = ui.file;
   if (!f?.length) return;
-  const input = prompt("Rechercher — octets hexadécimaux (ex. 4D 6F 74) ou texte entre guillemets (ex. \"Motorola\")");
+  const input = prompt("Find — hexadecimal bytes (e.g. 4D 6F 74) or quoted text (e.g. \"Motorola\")");
   if (input === null) return;
   const trimmed = input.trim();
   let pattern;
@@ -1252,7 +1252,7 @@ function findNext() { if (ui.lastPattern) findFrom(ui.caret + 1); else doFind();
 
 function findFrom(start) {
   const at = ui.file.find(ui.lastPattern, start);
-  if (at < 0) { alert("Motif introuvable."); return; }
+  if (at < 0) { alert("Pattern not found."); return; }
   setColumnMode(false);
   ui.anchor = at;
   setCaret(at + ui.lastPattern.length - 1, true);
@@ -1261,36 +1261,36 @@ function findFrom(start) {
 function doGoto() {
   const f = ui.file;
   if (!f?.length) return;
-  const input = prompt("Aller à l'adresse mémoire (hexadécimal)", f.addressOf(ui.caret).toString(16).toUpperCase());
+  const input = prompt("Go to memory address (hexadecimal)", f.addressOf(ui.caret).toString(16).toUpperCase());
   if (input === null) return;
   const address = parseInt(input.trim().replace(/^0x/i, ""), 16);
   if (Number.isNaN(address)) return;
   const flat = f.indexOfAddress(address);
-  if (flat < 0) { alert("Cette adresse ne correspond à aucune donnée du fichier."); return; }
+  if (flat < 0) { alert("That address does not match any data in the file."); return; }
   setCaret(flat, false);
 }
 
 function showHelp() {
   alert(
-    "Panneau gauche  : les lignes S-record brutes, colorées par champ.\n" +
-    "Panneau central : les données décodées, hexadécimal et ASCII.\n" +
-    "Panneau droit   : l'inspecteur de données.\n\n" +
-    "Le curseur est unique et partagé : cliquer d'un côté déplace l'autre.\n" +
-    "Saisir un chiffre hexadécimal ou un caractère modifie l'octet et recalcule\n" +
-    "la somme de contrôle de la ligne S-record. Les octets modifiés sont en rouge.\n\n" +
-    "Tab        colonne hexadécimale / ASCII\n" +
-    "Alt+C      sélection rectangulaire (mode colonne)\n" +
-    "Ctrl+A     tout sélectionner\n" +
-    "Ctrl+C     copier en hexadécimal   Ctrl+Maj+C  copier en ASCII\n" +
-    "Ctrl+Z / Ctrl+Y  annuler / rétablir\n" +
-    "Ctrl+F     rechercher              F3          occurrence suivante\n" +
-    "Ctrl+G     aller à une adresse     Ctrl+S      enregistrer\n" +
-    "Ctrl+I     afficher ou masquer l'inspecteur\n\n" +
-    "Aucune donnée n'est envoyée sur un serveur : tout reste dans le navigateur."
+    "Left panel   : the raw S-record lines, coloured by field.\n" +
+    "Middle panel : the decoded data, hexadecimal and ASCII.\n" +
+    "Right panel  : the data inspector.\n\n" +
+    "The caret is single and shared: clicking on one side moves the other.\n" +
+    "Typing a hex digit or a character edits the byte and recomputes the\n" +
+    "checksum of the S-record line. Edited bytes are shown in red.\n\n" +
+    "Tab        hexadecimal / ASCII column\n" +
+    "Alt+C      rectangular (column) selection\n" +
+    "Ctrl+A     select all\n" +
+    "Ctrl+C     copy as hexadecimal    Ctrl+Shift+C  copy as ASCII\n" +
+    "Ctrl+Z / Ctrl+Y  undo / redo\n" +
+    "Ctrl+F     find                   F3            find next\n" +
+    "Ctrl+G     go to an address       Ctrl+S        save\n" +
+    "Ctrl+I     show or hide the data inspector\n\n" +
+    "No data is sent to any server: everything stays in your browser."
   );
 }
 
-/* -- barre d'outils et dépôt de fichier ------------------------------- */
+/* -- toolbar and file drop ------------------------------------------- */
 
 $("btnOpen").onclick = () => $("file").click();
 $("file").onchange = e => openFiles(e.target.files);
@@ -1309,7 +1309,7 @@ $("btnFix").onclick = () => {
   if (!f) return;
   const fixed = f.repairAllChecksums();
   renderAll();
-  alert(fixed ? `${fixed} somme(s) de contrôle recalculée(s).` : "Toutes les sommes de contrôle étaient déjà correctes.");
+  alert(fixed ? `${fixed} checksum(s) recomputed.` : "All checksums were already correct.");
 };
 $("selPerRow").onchange = e => {
   ui.perRow = +e.target.value;
@@ -1333,7 +1333,7 @@ document.addEventListener("drop", e => {
 window.addEventListener("beforeunload", e => { if (ui.file?.dirty) e.preventDefault(); });
 window.addEventListener("resize", () => { renderHex(); renderSource(); });
 
-/* -- séparateurs déplaçables ------------------------------------------ */
+/* -- draggable splitters --------------------------------------------- */
 
 function makeSplitter(el, variable, fromRight) {
   el.addEventListener("mousedown", down => {
@@ -1351,28 +1351,27 @@ function makeSplitter(el, variable, fromRight) {
 makeSplitter($("split1"), "--left", false);
 makeSplitter($("split2"), "--right", true);
 
-/* -- fichier d'exemple, embarqué pour fonctionner hors ligne ---------- */
+/* -- sample file, embedded so it works offline ----------------------- */
 
 const SAMPLE = [
   "S00B000044454D4F2E533139E4",
   "S11310004D6F746F726F6C6120532D7265636F72D4",
-  "S1131010642064656D6F3A206C65206465636F6459",
-  "S11310206167652041534349492061707061726171",
-  "S1131030697420612064726F6974652C20636F6D1C",
-  "S11310406D652064616E7320756E206564697465D6",
-  "S113105075722068657861646563696D616C2E20C2",
-  "S1131060436861717565206F637465742065646994",
-  "S1131070746520656E747261696E65206C6520729A",
-  "S11310806563616C63756C20696D6D656469617419",
-  "S1131090206465206C6120736F6D6D65206465202C",
-  "S11310A0636F6E74726F6C65206465207361206C6D",
-  "S11310B069676E652E20426C6F63203120746572FF",
-  "S10C10C06D696E65206963692EF7",
+  "S1131010642064656D6F3A207468652041534349C8",
+  "S113102049206465636F64696E672073686F7773C2",
+  "S1131030207570206F6E207468652072696768740B",
+  "S11310402C206A757374206C696B6520696E20614D",
+  "S11310502068657820656469746F722E2045646920",
+  "S113106074696E6720616E79206279746520726597",
+  "S1131070636F6D707574657320746865206368654B",
+  "S1131080636B73756D206F6620697473206C696E71",
+  "S11310906520726967687420617761792E20426CDB",
+  "S11310A06F636B206F6E6520656E64732068657274",
+  "S10510B0652EA7",
   "S1132040030A11181F262D343B424950575E656C14",
   "S1132050737A81888F969DA4ABB2B9C0C7CED5DC04",
   "S1132060E3EAF1F8FF060D141B222930373E454CF4",
   "S1132070535A61686F767D848B9299A0A7AEB5BC00",
-  "S5030011EB",
+  "S5030010EC",
   "S9031000EC",
 ].join("\r\n") + "\r\n";
 
