@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SRecordEditor — Motorola S-record editor</title>
 <meta name="description" content="Motorola S-record file editor in the browser: hex view, ASCII decoding, little- and big-endian data inspector, automatic checksum recalculation.">
+<!-- The page is fully self-contained: it loads nothing and calls nothing out. Denying every
+     fetch destination means that even a rendering bug could not leak the file being edited. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; img-src 'none'; base-uri 'none'; form-action 'none'">
 <style>
 :root {
   --bg: #ffffff; --panel: #fafafb; --fg: #1a1a1c; --muted: #8a8a94; --line: #e2e2e8;
